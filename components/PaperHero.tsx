@@ -6,7 +6,8 @@ import { isPreprint, orgKind, shortOrg, venueLabel } from "@/lib/orgs";
 import { PERSONA_IDS } from "@/lib/personas";
 import type { AiVerdict, Paper, Score } from "@/lib/types";
 import { AiDots, AuthorLinks, formatPublished } from "./PaperCard";
-import { Gauge, tierOf } from "./Score";
+import { tierOf } from "./Score";
+import { LiveMain } from "./LiveScore";
 import { ShareButton } from "./ShareButton";
 import { TopPick } from "./TopPick";
 import { Gate } from "./Gate";
@@ -96,14 +97,20 @@ export function PaperHero({ paper, score, verdicts, scoreOpen = false }: { paper
             </div>
           }
         >
-          <div className={`sc sc--main ${t ? `tone-${t.tone}` : ""}`}>
-            {t ? <Gauge pct={t.pct} tone={t.tone} /> : <span className="gauge gauge--lg gauge--empty"><b>?</b></span>}
-            <div>
-              <span className="sc-label">Overall</span>
-              <span className="sc-tier">{t ? t.label : "Not rated yet"}</span>
+          {t && score?.score != null ? (
+            <LiveMain id={paper.id} score={score.score}>
+              <div className="sc-agree" data-agree-slot={paper.id} />
+            </LiveMain>
+          ) : (
+            <div className="sc sc--main">
+              <span className="gauge gauge--lg gauge--empty"><b>?</b></span>
+              <div>
+                <span className="sc-label">Overall</span>
+                <span className="sc-tier">Not rated yet</span>
+              </div>
+              <div className="sc-agree" data-agree-slot={paper.id} />
             </div>
-            <div className="sc-agree" data-agree-slot={paper.id} />
-          </div>
+          )}
         </Gate>
         <div className="sc">
           <span className="sc-label">Readers</span>

@@ -81,7 +81,6 @@ export function VoteButtons({ paper, reveal, compact = false }: { paper: PaperSt
     window.dispatchEvent(new CustomEvent("gp-voted", { detail: { id: paper.id, prev: vote, next } }));
     // Only the paper page reloads its numbers. Cards update in place (ReaderCounts): reloading
     // a list would reorder it under you, and the home shelves are cached anyway.
-    if (reveal) router.refresh();
     // The new score and tallies, for the cards on this page (LiveScore, ReaderCounts).
     supabase
       .from("paper_scores")
@@ -95,8 +94,24 @@ export function VoteButtons({ paper, reveal, compact = false }: { paper: PaperSt
         );
         if (compact && next !== undefined && next !== null) setAgree(agreeNote(next, data));
       });
-    fetch("/api/voted", { method: "POST" }).catch(() => {}); // let the cached home shelves catch up
+    fetch("/api/voted", { method: "POST", headers: { Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ id: paper.id }) })
+      .catch(() => {})
+      // after this paper's cached page is rebuilt (the score above already updated in place)
+      .then(() => reveal && router.refresh());
   }
+
+  // The paper page is cached for 10 minutes, so after a vote the Readers split follows the
+  // fresh tallies ("gp-score") rather than the cached ones.
+  const [live, setLive] = useState<{ fresh: number; total: number } | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; fresh: number | null; total: number | null }>).detail;
+      if (d?.id === paper.id && d.total !== null) setLive({ fresh: d.fresh ?? 0, total: d.total });
+    };
+    window.addEventListener("gp-score", on);
+    return () => window.removeEventListener("gp-score", on);
+  }, [paper.id]);
+  if (reveal && live) reveal = { ...reveal, readerFresh: live.fresh, readerTotal: live.total };
 
   const voted = vote !== undefined;
   const shown = voted || Boolean(reveal?.open); // the Trending teaser shows the split to everyone

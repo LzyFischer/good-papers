@@ -503,7 +503,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
     if (error) return say("VOTE NOT SAVED, TRY AGAIN");
     await setMyVote(auth.user.id, p.id, up);
     window.dispatchEvent(new CustomEvent("gp-voted", { detail: { id: p.id, prev: undefined, next: up } }));
-    fetch("/api/voted", { method: "POST" }).catch(() => {});
+    fetch("/api/voted", { method: "POST", headers: { Authorization: `Bearer ${auth.access_token}` }, body: JSON.stringify({ id: p.id }) }).catch(() => {});
     if (voted[p.id] === undefined) save({ ...progRef.current, xp: progRef.current.xp + 5, votes: progRef.current.votes + 1 });
     setVoted((v) => ({ ...v, [p.id]: up }));
     sfx("vote");

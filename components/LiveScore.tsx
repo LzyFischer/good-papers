@@ -35,3 +35,19 @@ export function LiveLabel({ id, score }: { id: string; score: number }) {
   const s = useLiveScore(id, score) ?? score;
   return <>{tier(s).label}</>;
 }
+
+// The paper page's overall card: gauge, label and tone follow the live score.
+export function LiveMain({ id, score, children }: { id: string; score: number; children?: React.ReactNode }) {
+  const s = useLiveScore(id, score) ?? score;
+  const t = tier(s);
+  return (
+    <div className={`sc sc--main tone-${t.tone}`}>
+      <Gauge pct={Math.round(s * 100)} tone={t.tone} />
+      <div>
+        <span className="sc-label">Overall</span>
+        <span className="sc-tier">{t.label}</span>
+      </div>
+      {children}
+    </div>
+  );
+}

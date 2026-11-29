@@ -206,7 +206,7 @@ export function HeroDeck({ cards: initial }: { cards: DeckCard[] }) {
     window.dispatchEvent(new CustomEvent("gp-voted", { detail: { id: paperId, prev: undefined, next: up } }));
     const { data } = await db.from("paper_scores").select("score, reader_fresh, reader_total").eq("id", paperId).maybeSingle();
     if (data) window.dispatchEvent(new CustomEvent("gp-score", { detail: { id: paperId, score: data.score, fresh: data.reader_fresh, total: data.reader_total } }));
-    fetch("/api/voted", { method: "POST" }).catch(() => {});
+    fetch("/api/voted", { method: "POST", headers: { Authorization: `Bearer ${session!.access_token}` }, body: JSON.stringify({ id: paperId }) }).catch(() => {});
   }
 
   function decide(a: Answer) {
