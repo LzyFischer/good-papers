@@ -1425,3 +1425,7 @@ button.shelf-more::after { content: none; }
 .iclr-tip { fill: var(--night); }
 .iclr-scatter .iclr-tipt { fill: var(--night-ink); font-weight: 700; font-size: 12px; }
 .iclr-scatter .iclr-tips { fill: var(--night-muted); font-size: 11px; }
+
+/* Home hero: reader votes so far, after the lede (components/SiteStats.tsx) */
+.site-stats { white-space: nowrap; font-style: normal; color: var(--night-ink); }
+.site-stats svg { width: 1em; height: 1em; vertical-align: -.12em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

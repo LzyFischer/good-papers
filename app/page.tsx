@@ -7,6 +7,7 @@ import { ForYou } from "@/components/ForYou";
 import { HeroDeck } from "@/components/HeroDeck";
 import { PaperListCard } from "@/components/PaperListCard";
 import { MiniCard, Shelf } from "@/components/Shelf";
+import { SiteStats } from "@/components/SiteStats";
 import { ViewToggle } from "@/components/ViewToggle";
 import { AREAS } from "@/lib/areas";
 import { mergeByTopics, topicGroups, topicsFromCookie, TOPICS_COOKIE } from "@/lib/forYou";
@@ -14,6 +15,7 @@ import { topUpTrending } from "@/lib/ingest";
 import { toDeckCard, type DeckCard } from "@/lib/deck";
 import { NEURIPS } from "@/lib/neurips";
 import { VIEW_COOKIE, type View } from "@/lib/view";
+import { siteStats } from "@/lib/siteStats";
 import { serverClient } from "@/lib/supabase";
 import { WINDOWS, WINDOW_LABELS, homeShelves, oneTitleEach, openScoreIds, pickPaperOfTheDay, type Window } from "@/lib/trending";
 import type { Score } from "@/lib/types";
@@ -76,6 +78,7 @@ export default async function Home({ searchParams }: Props) {
   const [hotNow, must, debated, nips] = browsing ? await homeShelves(window) : [[], [], [], []];
   const week = browsing ? (window === "week" ? hotNow : (await homeShelves("week"))[0]) : [];
   const spot = pickPaperOfTheDay(week) ?? must[0];
+  const stats = browsing ? await siteStats().catch(() => null) : null;
   // The hero deck starts with the paper of the day and this week's trending; HeroDeck mixes in
   // For you and then pages of recent papers (/api/deck) as the visitor swipes on.
   const deck: DeckCard[] = oneTitleEach([spot, ...week].filter((p): p is Score => Boolean(p))).map((p, k) =>
@@ -91,7 +94,9 @@ export default async function Home({ searchParams }: Props) {
               <h1>
                 Read the <span className="hl">good ones</span>.
               </h1>
-              <p className="hero-lede">You decide which ones are good research papers.</p>
+              <p className="hero-lede">
+                You decide which ones are good research papers.{stats && <> <SiteStats s={stats} /></>}
+              </p>
               <AskBox dark />
             </div>
             <HeroDeck cards={deck} />
