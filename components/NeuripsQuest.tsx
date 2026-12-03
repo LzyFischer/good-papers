@@ -574,6 +574,16 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
     const cv = canvas.current;
     if (!cv) return;
     const g = cv.getContext("2d")!;
+    // Draw at the screen's resolution (a whole number of device pixels per map pixel), so the
+    // pixel art stays sharp and the text is rendered, not a blown-up 8px bitmap.
+    let S = 1;
+    const fit = () => {
+      const s = Math.max(1, Math.min(8, Math.round((cv.getBoundingClientRect().width * devicePixelRatio) / hall.w)));
+      if (s !== S || cv.width !== hall.w * s) { S = s; cv.width = hall.w * s; cv.height = hall.h * s; }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(cv);
     let raf = 0, last = performance.now();
     const step = (o: Pt & { path: Pt[] }, v: number) => {
       const b = o.path[0], dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy);
@@ -593,6 +603,8 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
       const { quest, visited, open, golden, goldFound } = live.current;
       const wd = world.current, w = walker.current;
       const qIds = new Set(quest.map((p) => p.id));
+      g.setTransform(S, 0, 0, S, 0, 0);
+      g.imageSmoothingEnabled = false;
       // floor, walls, entrance
       for (let y = 0; y < hall.h; y += 8) for (let x = 0; x < hall.w; x += 8) {
         g.fillStyle = ((x + y) / 8) % 2 ? "#2b2f45" : "#2f344c";
@@ -717,20 +729,21 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
       for (const f of wd.floats) {
         const k = (t - f.t0) / 1100;
         g.fillStyle = "#11131d";
-        g.fillText(f.text, f.x + 1, f.y - k * 14 + 1);
+        const fy = Math.round(f.y - k * 14);
+        g.fillText(f.text, f.x + 1, fy + 1);
         g.fillStyle = f.color;
-        g.fillText(f.text, f.x, f.y - k * 14);
+        g.fillText(f.text, f.x, fy);
       }
       raf = requestAnimationFrame(frame);
     };
     document.fonts.ready.then(() => (raf = requestAnimationFrame(frame)));
-    return () => cancelAnimationFrame(raf);
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
   }, [hall, papers, spots, session, randomStand]);
 
   // Tap a poster to walk to it, an attendee to hear them out, or a coffee to grab it.
   function clickMap(e: React.MouseEvent<HTMLCanvasElement>) {
     const cv = canvas.current!;
-    const r = cv.getBoundingClientRect(), k = cv.width / r.width;
+    const r = cv.getBoundingClientRect(), k = hall.w / r.width;
     const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
     const wd = world.current, w = walker.current;
     const npc = wd.npcs.find((n) => Math.abs(n.x - x) < 5 && y > n.y - 11 && y < n.y + 2);
