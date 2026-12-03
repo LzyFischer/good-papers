@@ -130,7 +130,7 @@ type Other = Pt & { path: Pt[]; nick: string; look: { H: string; F: string; S: s
 type Chat = { id: string; nick: string; body: string; created_at: string };
 const lookFor = (id: string) => {
   const h = idHash(id);
-  return { H: ["#14161a", "#4a2c1a", "#d9b14a", "#8a3f2a"][h % 4], F: ["#f2c39a", "#e0ac82", "#b07850", "#8a5a3a"][(h >> 3) % 4], S: SHIRTS[(h >> 5) % SHIRTS.length] };
+  return { H: ["#14161a", "#4a2c1a", "#d9b14a", "#8a3f2a"][h % 4], F: ["#f2c39a", "#e0ac82", "#b07850", "#8a5a3a"][(h >>> 3) % 4], S: SHIRTS[(h >>> 5) % SHIRTS.length] };
 };
 // Attendees you can challenge to a duel; skill is their chance of picking the right poster.
 const PERSONAS = [
