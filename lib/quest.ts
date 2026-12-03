@@ -1,66 +1,52 @@
 // NeurIPS Quest (app/neurips/quest): every poster session as a pixel-art hall to walk.
-// Cached for an hour: the halls only change when the papers are re-imported or re-rated.
+// Halls and board numbers come from neurips.cc's export (lib/data/quest-boards.json, written by
+// scripts/neurips_boards.py); scores from the database, cached for an hour. Papers we haven't
+// stored yet still get their board, shown as not rated.
 import { unstable_cache } from "next/cache";
 import { tierOf } from "@/components/Score";
-import { NEURIPS } from "./neurips";
 import { serverClient } from "./supabase";
 import type { Score } from "./types";
+import BOARDS from "./data/quest-boards.json";
 
 export const CITIES = ["Sydney", "Atlanta", "Paris"] as const;
 export type City = (typeof CITIES)[number];
 
 export type QuestSession = { name: string; city: City; n: number; start: string | null; end: string | null; room: string | null };
 // One poster, trimmed for the client: a session holds up to ~1,050 of them.
-export type QuestPaper = { id: string; t: string; au: string[]; a: string | null; tone: number; tier: string; pct: number; b: number };
+// b: the board ("S1004"); r, k: its row and place in the row (S1004 is row 10, place 4).
+// x: not stored here yet (no score, no vote; links to OpenReview), with its forum id in f.
+export type QuestPaper = {
+  id: string; t: string; au: string[]; a: string | null; tone: number; tier: string; pct: number;
+  b: string; r: number; k: number; x?: 1; f?: string;
+};
 
-type Row = { id: string; session: string; starts_at: string | null; ends_at: string | null; room: string | null };
+type Board = [string, string | null, string?, string?, string[]?];
+const DATA = BOARDS as unknown as { sessions: Omit<QuestSession, "n">[]; boards: Record<string, Board[]> };
 
-async function allRows(session?: string): Promise<Row[]> {
-  const rows: Row[] = [];
-  for (let from = 0; ; from += 1000) {
-    let q = serverClient().from("conf_session_papers").select("id, session, starts_at, ends_at, room").eq("venue", NEURIPS);
-    if (session) q = q.eq("session", session);
-    const { data } = await q.order("session").order("id").range(from, from + 999);
-    rows.push(...((data ?? []) as Row[]));
-    if (!data || data.length < 1000) break;
-  }
-  return rows;
+export async function questSessions(): Promise<QuestSession[]> {
+  return DATA.sessions.map((s) => ({ ...s, n: DATA.boards[s.name]?.length ?? 0 }));
 }
-
-export const questSessions = unstable_cache(
-  async (): Promise<QuestSession[]> => {
-    const by = new Map<string, QuestSession>();
-    for (const r of await allRows()) {
-      const city = r.session.split(" ")[0] as City;
-      if (!CITIES.includes(city) || !/Poster Session \d/.test(r.session)) continue;
-      const s = by.get(r.session) ?? { name: r.session, city, n: 0, start: r.starts_at, end: r.ends_at, room: r.room };
-      s.n++;
-      by.set(r.session, s);
-    }
-    return [...by.values()].sort((a, b) => (a.start ?? "").localeCompare(b.start ?? "") || a.name.localeCompare(b.name));
-  },
-  ["quest-sessions"],
-  { revalidate: 3600, tags: ["neurips-quest"] },
-);
-
-// Placeholder board numbers, stable per paper, until NeurIPS publishes the real ones.
-const hash = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7) >>> 0;
 
 export const questPapers = unstable_cache(
   async (session: string): Promise<QuestPaper[]> => {
-    const ids = (await allRows(session)).map((r) => r.id);
-    const scores: Score[] = [];
+    const boards = DATA.boards[session] ?? [];
+    const ids = boards.map((b) => b[1]).filter((x): x is string => Boolean(x));
+    const scores = new Map<string, Score>();
     for (let i = 0; i < ids.length; i += 200) {
       const { data } = await serverClient().from("paper_scores").select("id, title, authors, area, score, reader_total, ai_total").in("id", ids.slice(i, i + 200));
-      scores.push(...((data ?? []) as Score[]));
+      for (const s of (data ?? []) as Score[]) scores.set(s.id, s);
     }
-    return scores
-      .sort((a, b) => hash(a.id) - hash(b.id))
-      .map((s, i) => {
-        const t = tierOf(s);
-        return { id: s.id, t: s.title, au: (s.authors ?? []).slice(0, 3), a: s.area, tone: t?.tone ?? 0, tier: t?.label ?? "Not rated yet", pct: t?.pct ?? 0, b: i + 1 };
-      });
+    return boards.map(([b, id, forum, title, authors]) => {
+      const n = Number(b.slice(1));
+      const place = { b, r: Math.floor(n / 100), k: n % 100 };
+      const s = id ? scores.get(id) : undefined;
+      if (!s) {
+        return { id: id ?? `nips26-${forum}`, t: title ?? "Untitled", au: authors ?? [], a: null, tone: 0, tier: "Not rated yet", pct: 0, ...place, x: 1 as const, ...(forum ? { f: forum } : {}) };
+      }
+      const t = tierOf(s);
+      return { id: s.id, t: s.title, au: (s.authors ?? []).slice(0, 3), a: s.area, tone: t?.tone ?? 0, tier: t?.label ?? "Not rated yet", pct: t?.pct ?? 0, ...place };
+    });
   },
-  ["quest-papers"],
+  ["quest-papers-boards"],
   { revalidate: 3600, tags: ["neurips-quest"] },
 );

@@ -7,7 +7,7 @@ title search, one request every 3 seconds as arXiv asks). The arXiv id lets the 
 fetch the paper's first figure and Hugging Face info. Papers already holding an
 abstract are skipped, so it's safe to re-run as more papers appear.
 
-    worker/.venv/bin/python scripts/neurips_abstracts.py
+    worker/.venv/bin/python scripts/neurips_abstracts.py [forums.json]
 """
 
 from __future__ import annotations
@@ -118,6 +118,11 @@ def main() -> None:
         m = re.search(r"id=([\w-]+)", e.get("paper_url") or "")
         if m:
             titles[m.group(1)] = e["name"]
+    # Optional: a JSON list of forum ids to look up (e.g. only papers not stored yet).
+    import sys
+    if len(sys.argv) > 1:
+        only = set(json.loads(Path(sys.argv[1]).read_text()))
+        titles = {f: t for f, t in titles.items() if f in only}
     data = json.loads(OUT.read_text()) if OUT.exists() else {}
     # SKIP_OPENALEX=1 when today's OpenAlex budget is spent: go straight to arXiv.
     import os

@@ -5,7 +5,7 @@
 // earn XP, levels and badges (kept in this browser); signed-in readers' votes are real votes.
 // Everyone in the same hall sees each other (Supabase Realtime presence: nickname and where
 // they're headed, nothing else) and can chat (app/api/quest-chat, signed in to post).
-// Board numbers are placeholders (lib/quest.ts) until NeurIPS publishes the real ones.
+// Real board numbers and halls (lib/quest.ts, from neurips.cc's export).
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { City, QuestPaper, QuestSession } from "@/lib/quest";
@@ -23,29 +23,63 @@ const MUTE = "gp_quest_mute";
 const TONES = ["#8b8fa0", "#8b8fa0", "#c37ad2", "#7c82f0", "#33b0dd", "#4fbf4f"]; // by tier tone 0..5
 
 // ---- Hall geometry, in canvas pixels. Islands of double-sided boards with aisles between. ----
-const X0 = 4, AISLE = 16, ISL_W = 10, BOARD_W = 4, CELL_H = 6, Y0 = 30;
+// Laid out from the real board numbers: S1004 is row 10, place 4. Long rows are cut into
+// shorter lines; two lines face each other on an island; islands sit in banks with cross
+// corridors between, so a 1,050-board Sydney hall and a 200-board Paris one both fit the screen.
+const X0 = 4, AISLE = 16, ISL_W = 10, BOARD_W = 4, CELL_H = 6, Y0 = 30, GAP = 18;
 type Pt = { x: number; y: number };
-type Hall = { islands: number; per: number; w: number; h: number; top: number; bottom: number; door: Pt };
-function hallFor(n: number): Hall {
-  // Roughly 3:2, so a big Sydney hall and a small Paris one both fill the screen.
-  const islands = Math.max(4, Math.round(Math.sqrt(n * 0.185)));
-  const per = Math.max(8, Math.ceil(n / (islands * 2)));
-  const w = X0 * 2 + AISLE + islands * (ISL_W + AISLE);
-  const bottom = Y0 + per * CELL_H + 7;
-  return { islands, per, w, h: bottom + 26, top: Y0 - 8, bottom, door: { x: aisleX(Math.round(islands / 2)), y: bottom + 20 } };
+type Spot = { x: number; y: number; face: number; stand: Pt };
+type Island = { x: number; y: number; n: number; label: string | null };
+type Hall = { w: number; h: number; corr: number[]; bottom: number; door: Pt; islands: Island[]; spots: Map<string, Spot> };
+function hallFor(papers: QuestPaper[]): Hall {
+  const rows = new Map<number, QuestPaper[]>();
+  for (const p of [...papers].sort((a, b) => a.r - b.r || a.k - b.k)) rows.set(p.r, [...(rows.get(p.r) ?? []), p]);
+  const lens = [...rows.values()].map((r) => r.length);
+  // Pick the line length and number of banks that come closest to a 3:2 map.
+  let best = { score: Infinity, L: 30, banks: 1 };
+  for (let L = 8; L <= 32; L++) {
+    const chunks = lens.map((n) => Math.ceil(n / L));
+    const per = Math.max(...lens.map((n, i) => Math.ceil(n / chunks[i])));
+    const islands = chunks.reduce((a, b) => a + Math.ceil(b / 2), 0); // a row starts on a fresh island
+    for (let banks = 1; banks <= 4; banks++) {
+      const ipb = Math.ceil(islands / banks);
+      const w = X0 * 2 + AISLE + ipb * (ISL_W + AISLE), h = Y0 + banks * (per * CELL_H + GAP) + 26;
+      const cut = chunks.reduce((a, b) => a + b, 0) / lens.length - 1; // rows cut into pieces
+      const score = Math.abs(Math.log(w / h / 1.5)) + 0.15 * cut + (w > 480 ? 1 : 0);
+      if (score < best.score) best = { score, L, banks };
+    }
+  }
+  const lines: { row: number; ps: QuestPaper[] }[] = [];
+  for (const [row, ps] of rows) {
+    if (lines.length % 2) lines.push({ row: lines[lines.length - 1].row, ps: [] }); // one row per island
+    const c = Math.ceil(ps.length / best.L), size = Math.ceil(ps.length / c);
+    for (let i = 0; i < ps.length; i += size) lines.push({ row, ps: ps.slice(i, i + size) });
+  }
+  const per = Math.max(1, ...lines.map((l) => l.ps.length));
+  const nIsl = Math.ceil(lines.length / 2), ipb = Math.ceil(nIsl / best.banks), banks = Math.ceil(nIsl / ipb);
+  const bankH = per * CELL_H + GAP;
+  const w = X0 * 2 + AISLE + ipb * (ISL_W + AISLE);
+  const bottom = Y0 + banks * bankH - GAP + 7;
+  const corr = [Y0 - 8, ...Array.from({ length: banks - 1 }, (_, j) => Y0 + (j + 1) * bankH - GAP / 2), bottom];
+  const islands: Island[] = [], spots = new Map<string, Spot>();
+  for (let i = 0; i < nIsl; i++) {
+    const col = i % ipb, y0 = Y0 + Math.floor(i / ipb) * bankH, ix = X0 + AISLE + col * (ISL_W + AISLE);
+    const pair = lines.slice(i * 2, i * 2 + 2);
+    const prev = lines[i * 2 - 1];
+    islands.push({ x: ix, y: y0, n: Math.max(...pair.map((l) => l.ps.length)), label: !prev || prev.row !== pair[0].row ? String(pair[0].row) : null });
+    pair.forEach((l, face) => l.ps.forEach((p, pos) => spots.set(p.id, {
+      x: face ? ix + ISL_W - BOARD_W : ix, y: y0 + pos * CELL_H + 1, face,
+      stand: { x: aisleX(face ? col + 1 : col), y: y0 + pos * CELL_H + 3 },
+    })));
+  }
+  return { w, h: bottom + 26, corr, bottom, door: { x: aisleX(Math.round(ipb / 2)), y: bottom + 20 }, islands, spots };
 }
 const aisleX = (k: number) => X0 + AISLE / 2 + k * (ISL_W + AISLE);
-function spotOf(b: number, hall: Hall) {
-  const i = Math.floor((b - 1) / (hall.per * 2)), face = Math.floor(((b - 1) % (hall.per * 2)) / hall.per), pos = (b - 1) % hall.per;
-  const ix = X0 + AISLE + i * (ISL_W + AISLE);
-  return { x: face ? ix + ISL_W - BOARD_W : ix, y: Y0 + pos * CELL_H + 1, face, stand: { x: aisleX(face ? i + 1 : i), y: Y0 + pos * CELL_H + 3 } };
-}
-// Aisles run up and down; to switch aisles, walk to the nearer cross corridor (top or bottom).
+// Aisles run up and down through every bank; to switch aisles, walk to the best cross corridor.
 function route(from: Pt, to: Pt, hall: Hall): Pt[] {
   if (Math.abs(from.x - to.x) < 1) return [to];
-  const viaTop = Math.abs(from.y - hall.top) + Math.abs(to.y - hall.top);
-  const viaBot = Math.abs(from.y - hall.bottom) + Math.abs(to.y - hall.bottom);
-  const cy = from.y > hall.bottom ? hall.bottom : viaTop < viaBot ? hall.top : hall.bottom;
+  const cy = from.y > hall.bottom ? hall.bottom
+    : hall.corr.reduce((a, c) => (Math.abs(from.y - c) + Math.abs(to.y - c) < Math.abs(from.y - a) + Math.abs(to.y - a) ? c : a), hall.corr[0]);
   return [{ x: from.x, y: cy }, { x: to.x, y: cy }, to];
 }
 const pathLen = (pts: Pt[], start: Pt) => pts.reduce(([d, p], q) => [d + Math.abs(p.x - q.x) + Math.abs(p.y - q.y), q] as [number, Pt], [0, start] as [number, Pt])[0];
@@ -138,8 +172,8 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
   city: City; sessions: QuestSession[]; session: QuestSession | null; papers: QuestPaper[]; labels: Record<string, string>;
 }) {
   const { session: auth, ready } = useSession();
-  const hall = useMemo(() => hallFor(papers.length), [papers.length]);
-  const spots = useMemo(() => new Map(papers.map((p) => [p.id, spotOf(p.b, hall)])), [papers, hall]);
+  const hall = useMemo(() => hallFor(papers), [papers]);
+  const spots = hall.spots;
   const areas = useMemo(() => {
     const n = new Map<string, number>();
     for (const p of papers) if (p.a) n.set(p.a, (n.get(p.a) ?? 0) + 1);
@@ -433,10 +467,32 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
     w.goal = p;
     w.path = route({ x: w.x, y: w.y }, spots.get(p.id)!.stand, hall);
     announce(spots.get(p.id)!.stand);
+    // On a phone the map scrolls sideways: bring the poster into view.
+    const sc = canvas.current?.parentElement?.parentElement;
+    if (sc && sc.scrollWidth > sc.clientWidth) sc.scrollTo({ left: (spots.get(p.id)!.stand.x / hall.w) * sc.scrollWidth - sc.clientWidth / 2, behavior: "smooth" });
     setGoal(p);
-    setOpen(null);
+    setOpen(p);
     sfx("tap");
   }
+  // Walk to a board by its number ("S1004", "#s1004", "1004") or a few words of its title.
+  const [find, setFind] = useState("");
+  function findBoard(e: React.FormEvent) {
+    e.preventDefault();
+    const q = find.trim().toLowerCase().replace(/^#/, "");
+    if (!q) return;
+    const hit = papers.find((p) => p.b.toLowerCase() === q || p.b.slice(1) === q) ?? papers.find((p) => p.t.toLowerCase().includes(q));
+    if (!hit) return say("NO SUCH POSTER IN THIS SESSION");
+    goTo(hit);
+  }
+  // The open poster's TL;DR and first figure, read when it's opened.
+  const [more, setMore] = useState<{ id: string; tldr: string | null; thumbnail: string | null } | null>(null);
+  useEffect(() => {
+    if (!open || open.x) return;
+    let live = true;
+    browserClient().from("papers").select("id, tldr, thumbnail").eq("id", open.id).maybeSingle()
+      .then(({ data }) => { if (live && data) setMore(data as { id: string; tldr: string | null; thumbnail: string | null }); });
+    return () => { live = false; };
+  }, [open]);
   function nextStop() {
     if (walker.current.path.length) return say("ON MY WAY…");
     const next = remaining[0];
@@ -548,21 +604,29 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
       g.fillRect(hall.door.x - 10, hall.h - 4, 20, 4);
       g.font = "8px 'Press Start 2P', monospace";
       g.fillStyle = "#f4efe2";
-      g.fillText((session?.room ?? "HALL").toUpperCase(), 9, 17);
+      const room = (session?.room ?? "HALL").toUpperCase();
+      for (let px = 8; px > 4 && g.measureText(room).width > hall.w - 18; px--) g.font = `${px - 1}px 'Press Start 2P', monospace`;
+      g.fillText(room, 9, 17);
+      g.font = "8px 'Press Start 2P', monospace";
       g.fillText("ENTRANCE", hall.door.x - 31, hall.h - 9);
       // islands and boards
-      for (let i = 0; i < hall.islands; i++) {
-        const ix = X0 + AISLE + i * (ISL_W + AISLE);
+      g.font = "8px VT323, monospace";
+      for (const isl of hall.islands) {
         g.fillStyle = "#11131d";
-        g.fillRect(ix - 1, Y0 - 1, ISL_W + 2, hall.per * CELL_H + 1);
+        g.fillRect(isl.x - 1, isl.y - 1, ISL_W + 2, isl.n * CELL_H + 1);
         g.fillStyle = "#4a3a2c";
-        g.fillRect(ix + BOARD_W, Y0, ISL_W - 2 * BOARD_W, hall.per * CELL_H - 1);
+        g.fillRect(isl.x + BOARD_W, isl.y, ISL_W - 2 * BOARD_W, isl.n * CELL_H - 1);
+        if (isl.label) { // the row number, as on the hall's signs
+          g.fillStyle = "#8b8fa0";
+          g.fillText(isl.label, isl.x + ISL_W / 2 - isl.label.length * 2, isl.y - 2);
+        }
       }
+      g.font = "8px 'Press Start 2P', monospace";
       const pulse = Math.floor(t / 300) % 2;
       for (const p of papers) {
         const s = spots.get(p.id)!;
         const seen = visited.has(p.id), inQ = qIds.has(p.id), gold = golden?.id === p.id && !goldFound;
-        g.fillStyle = gold ? (Math.floor(t / 160) % 2 ? "#ffcc33" : "#fff6c2") : seen ? "#8b8fa0" : inQ ? (pulse ? "#ffcc33" : "#ffe28a") : p.tone === 5 ? "#3f7a46" : "#4a4f66";
+        g.fillStyle = gold ? (Math.floor(t / 160) % 2 ? "#ffcc33" : "#fff6c2") : seen ? "#8b8fa0" : inQ ? (pulse ? "#ffcc33" : "#ffe28a") : p.tone === 5 ? "#3f7a46" : p.x ? "#33364a" : "#4a4f66";
         g.fillRect(s.x, s.y, BOARD_W, CELL_H - 2);
         if (gold) { // twinkles around the golden poster
           g.fillStyle = "#fff6c2";
@@ -695,9 +759,6 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
     });
     if (hit) goTo(hit);
   }
-  function addToQuest(p: QuestPaper) {
-    setQuest((q) => (q.some((x) => x.id === p.id) ? q.filter((x) => x.id !== p.id) : [...q, p]));
-  }
   function toggleMute() {
     setMuted((m) => {
       try {
@@ -709,7 +770,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
 
   const lvl = levelOf(prog.xp);
   const share = session
-    ? `🎮 NeurIPS Quest · ${session.name.replace(" Poster Session ", " S")} · ${quest.length}/${quest.length} posters ★ · Lv.${lvl + 1} ${LEVELS[lvl]} · goodpapers.org/neurips/quest`
+    ? `NeurIPS 2026 · Find posters · ${session.name.replace(" Poster Session ", " S")} · ${quest.length}/${quest.length} posters ★ · Lv.${lvl + 1} ${LEVELS[lvl]} · goodpapers.org/neurips/quest`
     : "";
   const tz = session ? ZONES[session.city] : "UTC";
   const when = (iso: string | null, o: Intl.DateTimeFormatOptions) => (iso ? new Intl.DateTimeFormat("en-US", { timeZone: tz, ...o }).format(new Date(iso)) : "");
@@ -720,8 +781,8 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
         <header className="quest-head">
           <div>
             <p className="quest-crumb"><Link href="/neurips">← NeurIPS 2026</Link></p>
-            <h1>NEURIPS QUEST</h1>
-            <p className="quest-sub">Tap any poster to walk there. Find the golden one. Grab the coffee.</p>
+            <h1>FIND POSTERS</h1>
+            <p className="quest-sub">Every board in the hall. Type a board number or title, or tap a poster to walk there.</p>
           </div>
           <div className="quest-player">
             <b>LV.{lvl + 1} {LEVELS[lvl].toUpperCase()}</b>
@@ -752,6 +813,10 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
               ● {when(session.start, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}–
               {when(session.end, { hour: "numeric", minute: "2-digit" })} {session.city} time · {session.room} · {papers.length} posters
             </p>
+            <form className="quest-find" onSubmit={findBoard}>
+              <input value={find} onChange={(e) => setFind(e.target.value)} placeholder={`Board (${papers[0]?.b ?? "S1004"}) or title`} aria-label="Find a poster by board number or title" />
+              <button className="quest-btn">FIND</button>
+            </form>
             <div className="quest-chips" aria-label="Topics">
               {areas.map((a) => (
                 <button key={a} aria-pressed={topics.includes(a)} onClick={() => toggleTopic(a)}>{labels[a] ?? a}</button>
@@ -761,6 +826,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
             <div className="quest-game">
               <div>
                 <div className="quest-screen">
+                  <div className="quest-scroll" style={{ minWidth: `${hall.w * 1.25}px` }}>
                   <canvas ref={canvas} width={hall.w} height={hall.h} onClick={clickMap} aria-label={`Map of ${session.room}`} />
                   {target && (
                     <div className="quest-bubble quest-target" style={{ left: `${Math.min(80, Math.max(20, (target.x / hall.w) * 100))}%`, top: `${(target.y / hall.h) * 100}%` }}>
@@ -777,6 +843,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
                       {bubble.text}
                     </div>
                   )}
+                  </div>
                 </div>
                 <div className="quest-hud">
                   <button className="quest-btn" onClick={nextStop}>{prog.visited.some((id) => quest.some((q) => q.id === id)) ? "NEXT QUEST POSTER ›" : "▶ START QUEST"}</button>
@@ -791,46 +858,47 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
                   <span><i style={{ background: "#8b8fa0" }} />Visited</span>
                   <span>☕ Coffee: speed boost</span>
                 </div>
-                {open && (
-                  <div className="quest-card" role="dialog" aria-label={open.t}>
+              </div>
+
+              <aside className="quest-side">
+                <h2>POSTER</h2>
+                {open ? (
+                  <div className="quest-card" aria-label={open.t}>
                     <div className="quest-card-top">
-                      <span className="quest-board">BOARD #{open.b}</span>
+                      <span className="quest-board">#{open.b} · ROW {open.r}</span>
                       <span className="quest-tier" style={{ background: TONES[open.tone] }}>
                         {open.tier.toUpperCase()}{voted[open.id] !== undefined ? ` ${open.pct}%` : ""}
                       </span>
                       <button className="quest-x" onClick={() => setOpen(null)} aria-label="Close">✕</button>
                     </div>
+                    {more?.id === open.id && more.thumbnail && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img className="quest-thumb" src={more.thumbnail} alt="" />
+                    )}
                     <h3>{open.t}</h3>
                     <p className="quest-meta">{open.au.join(", ")}{open.au.length >= 3 ? " et al." : ""}</p>
+                    {open.a && labels[open.a] && <p className="quest-meta">{labels[open.a]}</p>}
+                    {more?.id === open.id && more.tldr && <p className="quest-tldr">{more.tldr}</p>}
                     <div className="quest-row">
-                      <button className="quest-btn" onClick={() => vote(open, true)} aria-pressed={voted[open.id] === true}>♥ WORTH IT</button>
-                      <button className="quest-btn alt" onClick={() => vote(open, false)} aria-pressed={voted[open.id] === false}>✕ NOPE</button>
-                      <button className="quest-btn alt" onClick={() => addToQuest(open)}>{quest.some((q) => q.id === open.id) ? "− QUEST" : "+ QUEST"}</button>
-                      <Link className="quest-btn alt" href={`/paper/${open.id}`}>PAPER →</Link>
+                      {!open.x && <button className="quest-btn" onClick={() => vote(open, true)} aria-pressed={voted[open.id] === true}>♥ WORTH IT</button>}
+                      {!open.x && <button className="quest-btn alt" onClick={() => vote(open, false)} aria-pressed={voted[open.id] === false}>✕ NOPE</button>}
+                      <button className="quest-btn alt" onClick={() => goTo(open)}>WALK THERE</button>
+                      {open.x ? (
+                        open.f && <a className="quest-btn alt" href={`https://openreview.net/forum?id=${open.f}`} target="_blank" rel="noopener noreferrer">OPENREVIEW →</a>
+                      ) : (
+                        <Link className="quest-btn alt" href={`/paper/${open.id}`}>PAPER →</Link>
+                      )}
                     </div>
-                    {!auth && (
+                    {open.x && <p className="quest-meta">Not rated on Good Papers yet.</p>}
+                    {!auth && !open.x && (
                       <p className="quest-meta">
-                        <button className="quest-link" onClick={() => signIn()}>Sign in</button> so your votes count and earn XP.
+                        <button className="quest-link" onClick={() => signIn()}>Sign in</button> so your votes count.
                       </p>
                     )}
                   </div>
+                ) : (
+                  <p className="quest-meta">Tap a poster on the map, or find one by its board number.</p>
                 )}
-              </div>
-
-              <aside className="quest-side">
-                <h2>YOUR QUEST · {quest.length - remaining.length}/{quest.length}</h2>
-                <ol className="quest-list">
-                  {quest.map((p) => (
-                    <li key={p.id} className={`${visited.has(p.id) ? "done" : ""} ${goal?.id === p.id ? "here" : ""}`} onClick={() => goTo(p)}>
-                      <span className="quest-board">#{p.b}</span>
-                      <div>
-                        <div className="quest-title">{p.t}</div>
-                        <div className="quest-meta">{(p.a && labels[p.a]) || ""}</div>
-                      </div>
-                      <span className="quest-tier" style={{ background: TONES[p.tone] }}>{p.tier.toUpperCase()}</span>
-                    </li>
-                  ))}
-                </ol>
                 <h2 className="quest-badges-h">HALL CHAT</h2>
                 <div className="quest-chat">
                   <ol className="quest-chat-list" aria-live="polite">
@@ -851,19 +919,9 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
                   )}
                   {chatError && <p className="quest-meta">{chatError}</p>}
                 </div>
-                <h2 className="quest-badges-h">BADGES</h2>
-                <ul className="quest-badges">
-                  {BADGES.map((b) => (
-                    <li key={b.id} className={prog.badges.includes(b.id) ? "got" : ""} title={b.how}>
-                      <span>{b.icon}</span>
-                      <b>{b.name}</b>
-                      <small>{b.how}</small>
-                    </li>
-                  ))}
-                </ul>
               </aside>
             </div>
-            <p className="quest-note">Board numbers are placeholders until NeurIPS publishes the real ones. Progress and badges are kept in this browser.</p>
+            <p className="quest-note">Board numbers and halls from NeurIPS&apos;s published schedule; rows are drawn to scale in order, not to the hall&apos;s exact floor plan. Progress and badges are kept in this browser.</p>
           </>
         )}
       </div>

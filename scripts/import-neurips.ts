@@ -10,7 +10,10 @@
 // when someone opens them (discuss_on_demand). Resumable: judged papers are skipped, and
 // papers stored without an abstract are judged on a later run once one turns up.
 //
-// Usage: npm run import:neurips [max]
+// Usage: npm run import:neurips [max] [--new-only]
+//   --new-only: only papers whose OpenReview forum isn't linked to a stored paper yet (papers
+//   NeurIPS added after the last import); nothing already here is updated or re-judged.
+//   IMPORT_CONCURRENCY=3 to go easier on the database (default 6).
 import { readFileSync } from "node:fs";
 import { judgePaper, mapLimit } from "@/lib/judge";
 import { normTitle } from "@/lib/openalex";
@@ -19,7 +22,8 @@ import { adminClient } from "@/lib/supabase";
 import type { Paper } from "@/lib/types";
 
 const VENUE = "NeurIPS 2026";
-const CONCURRENCY = 6;
+const CONCURRENCY = Number(process.env.IMPORT_CONCURRENCY) || 6;
+const NEW_ONLY = process.argv.includes("--new-only");
 
 type Entry = {
   name: string;
@@ -58,6 +62,20 @@ async function titleOnlyIds(ids: string[]): Promise<Set<string>> {
   return out;
 }
 
+// OpenReview forums already linked to a stored NeurIPS paper.
+async function linkedForums(): Promise<Set<string>> {
+  const db = adminClient();
+  const out = new Set<string>();
+  for (let from = 0; ; from += 1000) {
+    const { data } = await db.from("papers").select("openreview_url").eq("venue", VENUE).order("id").range(from, from + 999);
+    for (const r of data ?? []) {
+      const m = (r.openreview_url ?? "").match(/id=([\w-]+)/);
+      if (m) out.add(m[1]);
+    }
+    if (!data || data.length < 1000) return out;
+  }
+}
+
 async function judgedIds(ids: string[]): Promise<Set<string>> {
   const db = adminClient();
   const out = new Set<string>();
@@ -70,7 +88,7 @@ async function judgedIds(ids: string[]): Promise<Set<string>> {
 }
 
 (async () => {
-  const max = Number(process.argv[2] ?? 100000);
+  const max = Number(process.argv.slice(2).find((a) => !a.startsWith("--")) ?? 100000);
   const entries = (JSON.parse(readFileSync("neurips-2026-orals-posters.json", "utf8")).results ?? []) as Entry[];
   const or = JSON.parse(readFileSync("scripts/data/neurips-2026-openreview.json", "utf8")) as OpenReview;
 
@@ -86,6 +104,11 @@ async function judgedIds(ids: string[]): Promise<Set<string>> {
     papers.set(forum, p);
   }
   console.log(`${papers.size} papers in the conference data`);
+  if (NEW_ONLY) {
+    const linked = await linkedForums();
+    for (const f of [...papers.keys()]) if (linked.has(f)) papers.delete(f);
+    console.log(`--new-only: ${papers.size} not linked to a stored paper yet`);
+  }
 
   const stored = await storedTitles();
   // Same paper already here under its arXiv or OpenAlex id (title may differ slightly).
