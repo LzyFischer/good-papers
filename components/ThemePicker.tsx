@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from "react";
 export const THEMES = [
   { key: "classic", label: "Classic", hint: "Night and lime", swatch: ["#111316", "#d2f54a"] },
   { key: "beach", label: "Beach", hint: "Sky, sand and sea", swatch: ["#cfe6f0", "#1b8a8f"] },
+  { key: "paper", label: "Paper", hint: "Off-white, mono, hairlines", swatch: ["#f5f4f0", "#137f88"] },
+  { key: "candy", label: "Candy", hint: "Sky, grass and chunky outlines", swatch: ["#7fd1ff", "#ffcf33"] },
 ] as const;
 type Theme = (typeof THEMES)[number]["key"];
 
