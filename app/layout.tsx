@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { NavConferences } from "@/components/NavConferences";
 import Script from "next/script";
 import { Analytics } from "@vercel/analytics/next";
 import { AuthButton } from "@/components/AuthButton";
@@ -51,9 +52,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               Good Papers
             </Link>
             <nav className="nav" aria-label="Sections">
-              <Link href="/neurips">NeurIPS 2026</Link>
-              <Link href="/iclr">ICLR 2027</Link>
-              <Link href="/neurips/quest" className="nav-game">🎮 Game</Link>
+              <NavConferences />
               <Link href="/how">How it works</Link>
             </nav>
             <SearchForm />
