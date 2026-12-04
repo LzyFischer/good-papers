@@ -50,3 +50,27 @@ export const questPapers = unstable_cache(
   ["quest-papers-boards"],
   { revalidate: 3600, tags: ["neurips-quest"] },
 );
+
+// Every board in every session, with its title and authors, for finding a poster that isn't in
+// the session on screen (app/api/quest-find). Titles of stored papers come from the database.
+export type QuestHit = { s: string; city: City; b: string; t: string; au: string };
+export const questIndex = unstable_cache(
+  async (): Promise<QuestHit[]> => {
+    const ids = new Set(Object.values(DATA.boards).flat().map((b) => b[1]).filter((x): x is string => Boolean(x)));
+    const meta = new Map<string, { t: string; au: string }>();
+    const all = [...ids];
+    for (let i = 0; i < all.length; i += 300) {
+      const { data } = await serverClient().from("papers").select("id, title, authors").in("id", all.slice(i, i + 300));
+      for (const p of (data ?? []) as { id: string; title: string; authors: string[] | null }[]) meta.set(p.id, { t: p.title, au: (p.authors ?? []).slice(0, 12).join(", ") });
+    }
+    const city = new Map(DATA.sessions.map((s) => [s.name, s.city]));
+    return Object.entries(DATA.boards).flatMap(([s, boards]) =>
+      boards.map(([b, id, , title, authors]) => {
+        const m = id ? meta.get(id) : undefined;
+        return { s, city: city.get(s)!, b, t: m?.t ?? title ?? "Untitled", au: m?.au ?? (authors ?? []).join(", ") };
+      }),
+    );
+  },
+  ["quest-index"],
+  { revalidate: 3600, tags: ["neurips-quest"] },
+);

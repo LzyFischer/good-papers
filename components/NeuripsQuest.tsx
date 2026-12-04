@@ -7,6 +7,7 @@
 // they're headed, nothing else) and can chat (app/api/quest-chat, signed in to post).
 // Real board numbers and halls (lib/quest.ts, from neurips.cc's export).
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { City, QuestPaper, QuestSession } from "@/lib/quest";
 import { SHIRTS, idHash, nickFor } from "@/lib/questNames";
@@ -168,9 +169,10 @@ const SFX = {
   badge: [784, 988, 1175, 1568], win: [523, 523, 523, 659, 784, 659, 784, 1047],
 };
 
-export function NeuripsQuest({ city, sessions, session, papers, labels }: {
-  city: City; sessions: QuestSession[]; session: QuestSession | null; papers: QuestPaper[]; labels: Record<string, string>;
+export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
+  city: City; sessions: QuestSession[]; session: QuestSession | null; papers: QuestPaper[]; labels: Record<string, string>; go?: string;
 }) {
+  const router = useRouter();
   const { session: auth, ready } = useSession();
   const hall = useMemo(() => hallFor(papers), [papers]);
   const spots = hall.spots;
@@ -475,15 +477,42 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
     sfx("tap");
   }
   // Walk to a board by its number ("S1004", "#s1004", "1004") or a few words of its title.
+  // Not in this session? Look through every session in all three cities (app/api/quest-find):
+  // one match opens that hall and walks to the board; several are listed to pick from.
   const [find, setFind] = useState("");
-  function findBoard(e: React.FormEvent) {
+  const [elsewhere, setElsewhere] = useState<{ s: string; city: City; b: string; t: string }[] | null>(null);
+  const hallLink = (h: { s: string; b: string }) => `/neurips/quest?s=${encodeURIComponent(h.s)}&go=${h.b}`;
+  async function findBoard(e: React.FormEvent) {
     e.preventDefault();
     const q = find.trim().toLowerCase().replace(/^#/, "");
+    setElsewhere(null);
     if (!q) return;
-    const hit = papers.find((p) => p.b.toLowerCase() === q || p.b.slice(1) === q) ?? papers.find((p) => p.t.toLowerCase().includes(q));
-    if (!hit) return say("NO SUCH POSTER IN THIS SESSION");
-    goTo(hit);
+    const hit = papers.find((p) => p.b.toLowerCase() === q || p.b.slice(1) === q) ?? papers.find((p) => p.t.toLowerCase().includes(q)) ?? papers.find((p) => p.au.some((a) => a.toLowerCase().includes(q)));
+    if (hit) return goTo(hit);
+    if (/^[sap]?\d{3,4}$/.test(q)) return say("NO SUCH BOARD IN THIS SESSION");
+    if (q.length < 3) return say("TYPE A FEW MORE LETTERS");
+    say("SEARCHING ALL SESSIONS…");
+    const res = await fetch(`/api/quest-find?q=${encodeURIComponent(q)}`).then((r) => r.json()).catch(() => null);
+    const hits = ((res?.hits ?? []) as { s: string; city: City; b: string; t: string }[]).filter((h) => h.s !== session?.name);
+    if (!hits.length) return say("NOT FOUND IN ANY SESSION");
+    if (hits.length === 1) {
+      say(`OFF TO ${hits[0].s.toUpperCase()}…`);
+      return router.push(hallLink(hits[0]));
+    }
+    say(`${hits.length} MATCHES IN OTHER SESSIONS`);
+    setElsewhere(hits);
   }
+  // Arrived from a search in another session: walk to the board once the hall is drawn.
+  const went = useRef("");
+  useEffect(() => {
+    if (!go || went.current === `${session?.name}|${go}`) return;
+    const p = papers.find((x) => x.b === go);
+    if (!p) return;
+    went.current = `${session?.name}|${go}`;
+    const t = setTimeout(() => goTo(p), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [go, papers, session]);
   // The open poster's TL;DR and first figure, read when it's opened.
   const [more, setMore] = useState<{ id: string; tldr: string | null; thumbnail: string | null } | null>(null);
   useEffect(() => {
@@ -827,9 +856,21 @@ export function NeuripsQuest({ city, sessions, session, papers, labels }: {
               {when(session.end, { hour: "numeric", minute: "2-digit" })} {session.city} time · {session.room} · {papers.length} posters
             </p>
             <form className="quest-find" onSubmit={findBoard}>
-              <input value={find} onChange={(e) => setFind(e.target.value)} placeholder={`Board (${papers[0]?.b ?? "S1004"}) or title`} aria-label="Find a poster by board number or title" />
+              <input value={find} onChange={(e) => setFind(e.target.value)} placeholder={`Board (${papers[0]?.b ?? "S1004"}), title or author`} aria-label="Find a poster by board number, title or author" />
               <button className="quest-btn">FIND</button>
             </form>
+            {elsewhere && (
+              <ul className="quest-elsewhere" aria-label="Matches in other sessions">
+                {elsewhere.map((h) => (
+                  <li key={`${h.s}|${h.b}`}>
+                    <Link href={hallLink(h)} onClick={() => setElsewhere(null)}>
+                      <b>{h.s.replace(/^(Sydney|Atlanta|Paris) /, "$1 · ")} · #{h.b}</b>
+                      <span>{h.t}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="quest-chips" aria-label="Topics">
               {areas.map((a) => (
                 <button key={a} aria-pressed={topics.includes(a)} onClick={() => toggleTopic(a)}>{labels[a] ?? a}</button>

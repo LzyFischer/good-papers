@@ -1206,6 +1206,11 @@ button.shelf-more::after { content: none; }
 @media (min-width: 40rem) { .quest-scroll { min-width: 0 !important; } }
 .quest-find { display: flex; gap: .5rem; margin: 0 0 .7rem; max-width: 26rem; }
 .quest-find input { flex: 1; min-width: 0; font: 1.2rem VT323, monospace; padding: .3rem .6rem; border: 3px solid var(--q-line); background: #f4efe2; color: #11131d; }
+.quest-elsewhere { list-style: none; margin: -.3rem 0 .8rem; padding: 0; max-width: 40rem; display: grid; gap: 4px; }
+.quest-elsewhere a { display: grid; gap: 2px; padding: .4rem .6rem; background: var(--q-panel); border: 3px solid var(--q-line); color: #f4efe2; text-decoration: none; }
+.quest-elsewhere a:hover { border-color: #d2f54a; opacity: 1; }
+.quest-elsewhere b { font: 400 .62rem/1.4 'Press Start 2P', monospace; color: #d2f54a; }
+.quest-elsewhere span { font: 1.1rem/1.15 VT323, monospace; }
 .quest-screen canvas { display: block; width: 100%; image-rendering: pixelated; cursor: pointer; }
 /* Under the map, not over it, so the boards and the explorer stay in view. */
 .quest-card { margin-top: 12px; padding: 12px; background: var(--q-panel); border: 4px solid var(--q-line); box-shadow: 6px 6px 0 #0a0b12; }
