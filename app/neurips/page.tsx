@@ -90,7 +90,8 @@ export default async function NeuripsPage({ searchParams }: Props) {
       </div>
       <p className="page-sub">
         The best-rated papers in every poster session{total ? `, from ${total.toLocaleString("en-US")} presentations` : ""}. Plan your walk
-        through the halls, or <Link href="/neurips/quest">find any poster on the hall map</Link>.
+        through the halls, <Link href="/neurips/quest">find any poster on the hall map</Link>, or{" "}
+        <Link href="/neurips/atlanta">pick a café or restaurant near the Atlanta halls</Link> for a coffee chat.
       </p>
       {sessions.length === 0 && <p className="empty">The NeurIPS 2026 papers are on their way.</p>}
       {sessions.map((s) => (

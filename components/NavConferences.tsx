@@ -56,6 +56,10 @@ export function NavConferences() {
               <b>Find posters</b>
               <span>Every board on the hall map</span>
             </Link>
+            <Link href="/neurips/atlanta" role="menuitem" className="nav-menu-sub">
+              <b>Eat &amp; meet in Atlanta</b>
+              <span>Coffee and dinner near Hall C, on a map</span>
+            </Link>
           </div>
           <div className="nav-menu-group">
             <Link href="/iclr" role="menuitem" className="nav-menu-main">

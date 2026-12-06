@@ -1623,3 +1623,63 @@ button.shelf-more::after { content: none; }
 :root[data-theme="candy"] :is(.tag, .chip, .tab) { border-radius: 999px; }
 :root[data-theme="candy"] .vbtn { border-width: 2px; border-radius: 999px; }
 :root[data-theme="candy"] .foot { border-top: 2px dashed #eadfca; }
+
+/* NeurIPS Atlanta: coffee and food near Hall C (app/neurips/atlanta, components/AtlantaFood.tsx) */
+.atl {
+  --a-ground: light-dark(#f2eee8, #1b1e23); --a-road: light-dark(#fff, #3a3f48); --a-case: light-dark(#d9d2c7, #262a31); --a-hwy: light-dark(#f6d7a8, #6b5a3c);
+  --a-park: light-dark(#cfe5bd, #26402a); --a-park2: light-dark(#e1eed6, #223127); --a-bld: light-dark(#e3ddd3, #2a2e35); --a-gwcc: light-dark(#ddd3e9, #3a3150);
+  --a-coffee: #8a5a35; --a-quick: #7d8a2e; --a-dinner: #e0603f; --a-drinks: #7b4fb0; --a-ring: #f08a5d; --a-marta: #1d5fbf;
+}
+.atl-back { margin: 0 0 .6rem; font-size: .9rem; }
+.atl-back a { color: var(--muted); }
+.atl-key { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1rem; }
+.atl-chip { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.4rem; padding: 0 .9rem; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: 600 .88rem var(--body); cursor: pointer; }
+.atl-chip i { width: .6rem; height: .6rem; border-radius: 50%; background: var(--c); }
+.atl-chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.atl-c-coffee { --c: var(--a-coffee); } .atl-c-quick { --c: var(--a-quick); } .atl-c-dinner { --c: var(--a-dinner); } .atl-c-drinks { --c: var(--a-drinks); }
+.atl-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+@media (max-width: 54rem) { .atl-grid { grid-template-columns: minmax(0, 1fr); } }
+.atl-mapbox { position: sticky; top: 1rem; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--surface); }
+@media (max-width: 54rem) { .atl-mapbox { position: static; } }
+.atl-map { position: relative; background: var(--a-ground); }
+.atl-map svg { display: block; width: 100%; height: auto; }
+.atl-map .atl-pins { position: absolute; inset: 0; height: 100%; }
+.atl-mapnote { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: 0; padding: .6rem .9rem; font-size: .8rem; color: var(--muted); border-top: 1px solid var(--line); }
+.atl-mapnote b { color: var(--a-marta); }
+.atl .m-ground { fill: var(--a-ground); } .atl .m-park { fill: var(--a-park); } .atl .m-park2 { fill: var(--a-park2); } .atl .m-bld { fill: var(--a-bld); }
+.atl .m-gwcc, .atl .m-hall { fill: var(--a-gwcc); }
+.atl .m-case { fill: none; stroke: var(--a-case); stroke-linecap: round; stroke-linejoin: round; }
+.atl .m-road { fill: none; stroke: var(--a-road); stroke-linecap: round; stroke-linejoin: round; }
+.atl .m-hwy { fill: none; stroke: var(--a-hwy); stroke-linecap: round; stroke-linejoin: round; }
+.atl .m-rail path { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 4; opacity: .55; }
+.atl .m-street { font: 600 9px var(--body); fill: var(--muted); }
+.atl .m-ring { fill: none; stroke: var(--a-ring); stroke-width: 1.6; stroke-dasharray: 2 5; stroke-linecap: round; }
+.atl .m-ringl { font: 700 11px var(--body); fill: var(--a-ring); paint-order: stroke; stroke: var(--a-ground); stroke-width: 4; }
+.atl .m-lm { font: 600 11px var(--body); fill: var(--muted); }
+.atl .m-gw { fill: light-dark(#6a52a0, #c4b2ee); font-size: 12px; }
+.atl .m-parkl { font: 600 11px var(--body); fill: light-dark(#4d7a3a, #8fc47c); }
+.atl .m-marta circle { fill: var(--a-marta); stroke: #fff; stroke-width: 1.5; } .atl .m-marta text { font: 700 9px var(--body); fill: #fff; }
+.atl .m-marta .m-martal { fill: light-dark(#1d5fbf, #8db6ff); font-size: 10px; paint-order: stroke; stroke: var(--a-ground); stroke-width: 3; }
+.atl .m-you circle { fill: var(--ink); stroke: var(--a-ring); stroke-width: 4; }
+.atl .m-you text { font: 700 13px var(--body); fill: var(--ink); paint-order: stroke; stroke: var(--a-ground); stroke-width: 4; }
+.atl-pin { cursor: pointer; } .atl-pin circle { fill: var(--c); stroke: #fff; stroke-width: 2; }
+.atl-pin text { font: 700 13px var(--body); fill: #fff; pointer-events: none; }
+.atl-pin.is-dim { opacity: .18; } .atl-pin.is-on circle { stroke: var(--ink); stroke-width: 3.5; }
+.atl-pin:focus-visible { outline: none; } .atl-pin:focus-visible circle { stroke: var(--ink); stroke-width: 3.5; }
+.atl-list { display: grid; gap: .6rem; }
+.atl-item { display: grid; grid-template-columns: 2.1rem minmax(0, 1fr); gap: .2rem .75rem; padding: .8rem .9rem; background: var(--surface); border: 1.5px solid var(--line); border-radius: 14px; cursor: pointer; scroll-margin: 1rem; }
+.atl-item > :not(.atl-num) { grid-column: 2; }
+.atl-item.is-on { border-color: var(--ink); }
+.atl-num { grid-row: span 3; width: 1.9rem; height: 1.9rem; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #fff; font: 700 .9rem var(--display); }
+.atl-item h3 { margin: 0; font: 700 1.1rem/1.2 var(--display); display: flex; flex-wrap: wrap; gap: .2rem .6rem; align-items: baseline; }
+.atl-item h3 small { font: 500 .8rem var(--body); color: var(--muted); }
+.atl-dist { font-size: .88rem; font-weight: 600; white-space: nowrap; } .atl-dist b { font: 700 1.02rem var(--display); }
+.atl-item p { margin: 0; font-size: .92rem; } .atl-addr { font-size: .8rem; color: var(--muted); }
+.atl-links { display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .86rem; font-weight: 600; }
+.atl-links a { color: var(--link); padding: .3rem 0; }
+.atl-picks { margin-top: 2.5rem; }
+.atl-pk { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem; }
+.atl-pk div { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: .9rem 1rem; }
+.atl-pk h3 { margin: 0 0 .35rem; font: 700 1.02rem var(--display); }
+.atl-pk p { margin: 0; font-size: .92rem; color: var(--muted); }
+.atl-fine { margin: 1rem 0 0; font-size: .8rem; color: var(--muted); max-width: 70ch; }
