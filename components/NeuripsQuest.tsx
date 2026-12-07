@@ -129,7 +129,7 @@ const QUIPS = [
   "There's a golden poster in this hall!", "Rebuttal season is over. Finally.",
 ];
 
-type Other = Pt & { path: Pt[]; nick: string; signed?: boolean; look: { H: string; F: string; S: string } };
+type Other = Pt & { path: Pt[]; nick: string; look: { H: string; F: string; S: string } };
 type Chat = { id: string; nick: string; body: string; created_at: string };
 type Dm = { id: string; sender: string; recipient: string; from_nick: string; to_nick: string; body: string; created_at: string; read_at: string | null };
 const lookFor = (id: string) => {
@@ -144,7 +144,7 @@ const PERSONAS = [
 ];
 type Npc = Pt & { path: Pt[]; look: (typeof FOLKS)[number]; talkUntil: number; name: string; skill: number };
 // Someone on the map you tapped: an attendee bot or another player.
-type Target = Pt & { nick: string; id?: string; skill?: number; signed?: boolean };
+type Target = Pt & { nick: string; id?: string; skill?: number };
 type Duel = { id: string; pairs: [string, string][]; opp: Opponent };
 type Float = Pt & { text: string; t0: number };
 type Spark = Pt & { vx: number; vy: number; t0: number; color: string };
@@ -218,18 +218,24 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
   const [chat, setChat] = useState<Chat[]>([]);
   const [draft, setDraft] = useState("");
   const [chatError, setChatError] = useState<string | null>(null);
-  // Private messages (app/api/quest-dm): signed-in players only, fetched from the server.
+  // Private messages (app/api/quest-dm): anyone can receive them, sending needs sign-in.
   const [tab, setTab] = useState<"hall" | "dm">("hall");
   const [dms, setDms] = useState<Dm[]>([]);
   const [blocked, setBlocked] = useState<string[]>([]);
   const [dmWith, setDmWith] = useState<{ id: string; nick: string } | null>(null);
   const [dmDraft, setDmDraft] = useState("");
   const [dmError, setDmError] = useState<string | null>(null);
-  const uid = auth?.user.id;
+  const [me, setMe] = useState<{ id: string; nick: string } | null>(null);
+  const [guest, setGuest] = useState<string | null>(null); // a guest's secret (see `me` below)
+  const uid = me?.id;
   const token = auth?.access_token;
+  const dmHeaders = useMemo((): Record<string, string> | null => {
+    if (token) return { Authorization: `Bearer ${token}` };
+    return guest ? { "X-Quest-Secret": guest } : null;
+  }, [token, guest]);
   const loadDms = useCallback(async () => {
-    if (!token) return;
-    const r = await fetch("/api/quest-dm", { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+    if (!dmHeaders) return;
+    const r = await fetch("/api/quest-dm", { headers: dmHeaders }).catch(() => null);
     if (!r?.ok) return;
     const j = (await r.json()) as { messages: Dm[]; blocked: string[] };
     setDms((old) => {
@@ -237,15 +243,15 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
       return j.messages;
     });
     setBlocked(j.blocked);
-  }, [token, uid]);
+  }, [dmHeaders, uid]);
   const dmPing = useRef(() => {});
   dmPing.current = () => void loadDms();
   useEffect(() => {
-    if (!token) return setDms([]);
+    if (!dmHeaders) return setDms([]);
     void loadDms();
     const t = setInterval(() => void loadDms(), 45_000);
     return () => clearInterval(t);
-  }, [token, loadDms]);
+  }, [dmHeaders, loadDms]);
   const convos = useMemo(() => {
     const by = new Map<string, { id: string; nick: string; last: string; at: string; unread: number }>();
     for (const m of dms) {
@@ -263,7 +269,6 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
   const thread = dmWith ? dms.filter((m) => m.sender === dmWith.id || m.recipient === dmWith.id) : [];
   function openDm(who: { id: string; nick: string }) {
     setTarget(null);
-    if (!auth) return signIn();
     setTab("dm");
     setDmWith(who);
     setDmError(null);
@@ -271,11 +276,11 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
   }
   // Opening a conversation marks it read.
   useEffect(() => {
-    if (!token || !dmWith || !dms.some((m) => m.sender === dmWith.id && !m.read_at)) return;
+    if (!dmHeaders || !dmWith || !dms.some((m) => m.sender === dmWith.id && !m.read_at)) return;
     const now = new Date().toISOString();
     setDms((d) => d.map((m) => (m.sender === dmWith.id && !m.read_at ? { ...m, read_at: now } : m)));
-    void fetch("/api/quest-dm", { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ read: dmWith.id }) });
-  }, [dmWith, dms, token]);
+    void fetch("/api/quest-dm", { method: "PATCH", headers: { "Content-Type": "application/json", ...dmHeaders }, body: JSON.stringify({ read: dmWith.id }) });
+  }, [dmWith, dms, dmHeaders]);
   async function sendDm(e: React.FormEvent) {
     e.preventDefault();
     const body = dmDraft.trim();
@@ -294,8 +299,8 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     sfx("tap");
   }
   async function setBlock(id: string, on: boolean) {
-    if (!token) return;
-    const r = await fetch("/api/quest-dm", { method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ block: id, on }) });
+    if (!dmHeaders) return;
+    const r = await fetch("/api/quest-dm", { method: "PUT", headers: { "Content-Type": "application/json", ...dmHeaders }, body: JSON.stringify({ block: id, on }) });
     if (r.ok) setBlocked((b) => (on ? [...b, id] : b.filter((x) => x !== id)));
   }
   // The chat list scrolls; it follows new messages unless the reader has scrolled up to read.
@@ -306,8 +311,8 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [chat, dms, dmWith, tab]);
   const channel = useRef<ReturnType<ReturnType<typeof browserClient>["channel"]> | null>(null);
-  // Who I am in the hall: the account for signed-in readers, a random id kept in this browser otherwise.
-  const [me, setMe] = useState<{ id: string; nick: string; signed: boolean } | null>(null);
+  // Who I am in the hall: the account for signed-in readers; otherwise a guest whose public id is
+  // a hash of a secret kept in this browser (the secret opens their private messages, the id doesn't).
   const meRef = useRef(me);
   meRef.current = me;
   const [myName, setMyName] = useState<string | null>(null);
@@ -330,16 +335,30 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
   }
   useEffect(() => {
     if (!ready) return;
-    let id = auth?.user.id;
-    if (!id) {
-      try {
-        id = localStorage.getItem("gp_quest_id") ?? crypto.randomUUID();
-        localStorage.setItem("gp_quest_id", id);
-      } catch {
-        id = crypto.randomUUID();
-      }
+    const uid = auth?.user.id;
+    if (uid) {
+      setGuest(null);
+      return setMe({ id: uid, nick: myName ?? nickFor(uid) });
     }
-    setMe({ id, nick: myName ?? nickFor(id), signed: Boolean(auth?.user.id) });
+    let secret = "";
+    try {
+      secret = localStorage.getItem("gp_quest_secret") ?? "";
+      if (!/^[A-Za-z0-9_-]{32,128}$/.test(secret)) {
+        secret = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, "");
+        localStorage.setItem("gp_quest_secret", secret);
+      }
+    } catch {
+      secret = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, "");
+    }
+    let live = true;
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret)).then((buf) => {
+      const h = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const id = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+      if (!live) return;
+      setGuest(secret);
+      setMe({ id, nick: myName ?? nickFor(id) });
+    });
+    return () => { live = false; };
   }, [ready, auth, myName]);
   // Chat messages float over their sender's head for a few seconds (drawn on the map).
   const speech = useRef(new Map<string, { text: string; until: number }>());
@@ -403,14 +422,14 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     const db = browserClient();
     const ch = db.channel(`quest:${session.name}`, { config: { presence: { key: me.id }, broadcast: { self: false } } });
     channel.current = ch;
-    const place = (id: string, m: { nick: string; x: number; y: number; in?: boolean }) => {
+    const place = (id: string, m: { nick: string; x: number; y: number }) => {
       if (id === me.id) return;
       const o = others.current.get(id);
-      if (!o) others.current.set(id, { x: m.x, y: m.y, path: [], nick: m.nick, signed: m.in, look: lookFor(m.nick) });
+      if (!o) others.current.set(id, { x: m.x, y: m.y, path: [], nick: m.nick, look: lookFor(m.nick) });
       else if (Math.abs(o.x - m.x) + Math.abs(o.y - m.y) > 1) o.path = route(o, { x: m.x, y: m.y }, hall);
     };
     ch.on("presence", { event: "sync" }, () => {
-      const st = ch.presenceState<{ nick: string; x: number; y: number; in?: boolean }>();
+      const st = ch.presenceState<{ nick: string; x: number; y: number }>();
       for (const id of [...others.current.keys()]) if (!st[id]) others.current.delete(id);
       for (const [id, metas] of Object.entries(st)) if (metas[0]) place(id, metas[0]);
       setHere(Math.max(1, Object.keys(st).length));
@@ -437,7 +456,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
       }
     });
     ch.subscribe((status) => {
-      if (status === "SUBSCRIBED") ch.track({ nick: me.nick, x: walker.current.x, y: walker.current.y, in: me.signed });
+      if (status === "SUBSCRIBED") ch.track({ nick: me.nick, x: walker.current.x, y: walker.current.y });
     });
     return () => {
       others.current.clear();
@@ -477,7 +496,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     const ch = channel.current;
     if (!ch || !me) return;
     ch.send({ type: "broadcast", event: "move", payload: { id: me.id, nick: me.nick, x: to.x, y: to.y } });
-    ch.track({ nick: me.nick, x: to.x, y: to.y, in: me.signed });
+    ch.track({ nick: me.nick, x: to.x, y: to.y });
   }, [me]);
   async function sendChat(e: React.FormEvent) {
     e.preventDefault();
@@ -637,13 +656,13 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [go, papers, session]);
-  // The open poster's TL;DR and first figure, read when it's opened.
-  const [more, setMore] = useState<{ id: string; tldr: string | null; thumbnail: string | null } | null>(null);
+  // The open poster's first figure, read when it's opened (no description: title, authors and tier only).
+  const [more, setMore] = useState<{ id: string; thumbnail: string | null } | null>(null);
   useEffect(() => {
     if (!open || open.x) return;
     let live = true;
-    browserClient().from("papers").select("id, tldr, thumbnail").eq("id", open.id).maybeSingle()
-      .then(({ data }) => { if (live && data) setMore(data as { id: string; tldr: string | null; thumbnail: string | null }); });
+    browserClient().from("papers").select("id, thumbnail").eq("id", open.id).maybeSingle()
+      .then(({ data }) => { if (live && data) setMore(data as { id: string; thumbnail: string | null }); });
     return () => { live = false; };
   }, [open]);
   function nextStop() {
@@ -960,7 +979,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     }
     const player = [...others.current.entries()].find(([, o]) => Math.abs(o.x - x) < 5 && y > o.y - 18 && y < o.y + 2);
     if (player) {
-      setTarget({ x: player[1].x, y: player[1].y - 18, nick: player[1].nick, id: player[0], signed: player[1].signed });
+      setTarget({ x: player[1].x, y: player[1].y - 18, nick: player[1].nick, id: player[0] });
       return sfx("tap");
     }
     setTarget(null);
@@ -1064,7 +1083,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                       {target.skill !== undefined ? <small>Attendee · skill {Math.round(target.skill * 10)}/10</small> : <small>Player</small>}
                       <span className="quest-row">
                         <button className="quest-btn" onClick={() => challenge(target)}>⚔️ Challenge</button>
-                        {target.id && target.signed && <button className="quest-btn alt" onClick={() => openDm({ id: target.id!, nick: target.nick })}>✉ Message</button>}
+                        {target.id && <button className="quest-btn alt" onClick={() => openDm({ id: target.id!, nick: target.nick })}>✉ Message</button>}
                         <button className="quest-btn alt" onClick={() => setTarget(null)}>✕</button>
                       </span>
                     </div>
@@ -1112,7 +1131,6 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                       <h3>{open.t}</h3>
                       <p className="quest-meta">{open.au.join(", ")}{open.au.length >= 3 ? " et al." : ""}</p>
                       {open.a && labels[open.a] && <p className="quest-meta">{labels[open.a]}</p>}
-                      {more?.id === open.id && more.tldr && <p className="quest-tldr">{more.tldr}</p>}
                       <div className="quest-row">
                         {!open.x && <button className="quest-btn" onClick={() => vote(open, true)} aria-pressed={voted[open.id] === true}>♥ Worth it</button>}
                         {!open.x && <button className="quest-btn alt" onClick={() => vote(open, false)} aria-pressed={voted[open.id] === false}>✕ Nope</button>}
@@ -1164,8 +1182,6 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                           <p className="quest-meta"><button className="quest-link" onClick={() => signIn()}>Sign in</button> to chat.</p>
                         )}
                       </>
-                    ) : !auth ? (
-                      <p className="quest-meta"><button className="quest-link" onClick={() => signIn()}>Sign in</button> to send and get private messages.</p>
                     ) : dmWith ? (
                       <>
                         <div className="quest-dm-top">
@@ -1184,6 +1200,8 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                         </ol>
                         {blocked.includes(dmWith.id) ? (
                           <p className="quest-meta">You blocked {dmWith.nick}. Neither of you can message the other.</p>
+                        ) : !auth ? (
+                          <p className="quest-meta"><button className="quest-link" onClick={() => signIn()}>Sign in</button> to send {dmWith.nick} a message. Messages sent to you here arrive without signing in.</p>
                         ) : (
                           <form onSubmit={sendDm} className="quest-chat-form">
                             <input value={dmDraft} onChange={(e) => setDmDraft(e.target.value)} maxLength={500} placeholder={`Message ${dmWith.nick}`} aria-label={`Message ${dmWith.nick}`} autoFocus />
@@ -1194,7 +1212,12 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                       </>
                     ) : (
                       <ol className="quest-chat-list quest-convos" ref={chatList}>
-                        {convos.length === 0 && <li className="quest-meta">No messages yet. Tap a player on the map, then ✉ Message.</li>}
+                        {convos.length === 0 && (
+                          <li className="quest-meta">
+                            No messages yet. Tap a player on the map, then ✉ Message.
+                            {!auth && <> Others can message you without you signing in; <button className="quest-link" onClick={() => signIn()}>sign in</button> to send your own.</>}
+                          </li>
+                        )}
                         {convos.map((c) => (
                           <li key={c.id}>
                             <button onClick={() => openDm(c)}>

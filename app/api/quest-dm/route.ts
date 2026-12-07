@@ -1,19 +1,38 @@
-// Private messages between Find posters & friends players (migration 032). Signed in only.
-// GET: my conversations (last 14 days) and who I blocked. POST { to, toNick, body, name }: send one,
-// at most 30 an hour, not if either side blocked the other. PATCH { read }: mark a conversation read.
-// PUT { block, on }: block or unblock a player. The browser pings the recipient over the hall's
-// Realtime channel (no content) so they fetch; everyone else sees nothing.
+// Private messages between Find posters & friends players (migrations 032, 033). Sending needs
+// sign-in; anyone can receive. A player who isn't signed in proves who they are with a secret kept
+// in their browser (header X-Quest-Secret): their public id, the one others see in the hall, is a
+// hash of it, so knowing the id doesn't open the inbox.
+// GET: my conversations (last 14 days) and who I blocked. POST { to, toNick, body, name }: send one
+// (signed in), at most 30 an hour, not if either side blocked the other. PATCH { read }: mark a
+// conversation read. PUT { block, on }: block or unblock a player. The browser pings the recipient
+// over the city's Realtime channel (no content) so they fetch; everyone else sees nothing.
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { authedUser } from "@/lib/authed";
+import { adminClient } from "@/lib/supabase";
 import { cleanName, nickFor } from "@/lib/questNames";
 
 const PER_HOUR = 30;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COLS = "id, sender, recipient, from_nick, to_nick, body, created_at, read_at";
 
-export async function GET(req: Request) {
+// The public id for a guest's secret: SHA-256, laid out as a uuid (the browser does the same).
+function guestId(secret: string | null): string | null {
+  if (!secret || !/^[A-Za-z0-9_-]{32,128}$/.test(secret)) return null;
+  const h = createHash("sha256").update(secret).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
+// Who's asking: a signed-in reader, else a guest with their secret.
+async function whoIs(req: Request) {
   const me = await authedUser(req);
-  if (!me) return NextResponse.json({ error: "Sign in to see your messages." }, { status: 401 });
+  if (me) return me;
+  const uid = guestId(req.headers.get("x-quest-secret"));
+  return uid ? { db: adminClient(), uid } : null;
+}
+
+export async function GET(req: Request) {
+  const me = await whoIs(req);
+  if (!me) return NextResponse.json({ error: "Who are you?" }, { status: 401 });
   const { db, uid } = me;
   const since = new Date(Date.now() - 14 * 86400_000).toISOString();
   const [{ data }, { data: blocks }] = await Promise.all([
@@ -46,13 +65,12 @@ export async function POST(req: Request) {
     .insert({ sender: uid, recipient: to, from_nick: cleanName(name) ?? nickFor(uid), to_nick: cleanName(toNick) ?? nickFor(to), body: text })
     .select(COLS)
     .single();
-  // A recipient who isn't a signed-in player fails the foreign key.
-  if (error) return NextResponse.json({ error: error.code === "23503" ? "That player isn't signed in, so they can't get messages." : "Your message wasn't sent." }, { status: error.code === "23503" ? 400 : 500 });
+  if (error) return NextResponse.json({ error: "Your message wasn't sent." }, { status: 500 });
   return NextResponse.json({ message: data });
 }
 
 export async function PATCH(req: Request) {
-  const me = await authedUser(req);
+  const me = await whoIs(req);
   if (!me) return NextResponse.json({ error: "Sign in." }, { status: 401 });
   const { read } = ((await req.json().catch(() => ({}))) as { read?: string }) ?? {};
   if (!read || !UUID.test(read)) return NextResponse.json({ error: "Which conversation?" }, { status: 400 });
@@ -61,7 +79,7 @@ export async function PATCH(req: Request) {
 }
 
 export async function PUT(req: Request) {
-  const me = await authedUser(req);
+  const me = await whoIs(req);
   if (!me) return NextResponse.json({ error: "Sign in." }, { status: 401 });
   const { block, on } = ((await req.json().catch(() => ({}))) as { block?: string; on?: boolean }) ?? {};
   if (!block || !UUID.test(block) || block === me.uid) return NextResponse.json({ error: "Who?" }, { status: 400 });
