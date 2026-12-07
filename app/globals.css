@@ -1086,6 +1086,8 @@ button.shelf-more::after { content: none; }
 .code-box pre { flex: 1; min-width: 0; margin: 0; overflow-x: auto; font: 500 .82rem/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
 .code-box button { flex: none; padding: .35rem .8rem; border: 0; border-radius: 8px; background: #2a2e35; color: #f6f5f2; font: 700 .78rem var(--body); cursor: pointer; }
 .code-box button:hover { background: #363a42; }
+.how-cite { margin-top: 1rem; }
+.how-cite .code-box pre { word-break: normal; overflow-wrap: anywhere; }
 .setup { display: grid; gap: .6rem; }
 .setup-tabs { display: flex; flex-wrap: wrap; gap: .3rem; padding: 3px; width: fit-content; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
 .setup-tabs button { padding: .45rem .9rem; border: 0; border-radius: 9px; background: none; color: var(--muted); font: 700 .85rem var(--body); cursor: pointer; }
