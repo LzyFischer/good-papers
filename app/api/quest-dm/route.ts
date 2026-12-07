@@ -4,7 +4,9 @@
 // hash of it, so knowing the id doesn't open the inbox.
 // GET: my conversations (last 14 days) and who I blocked. POST { to, toNick, body, name }: send one
 // (signed in), at most 30 an hour, not if either side blocked the other. PATCH { read }: mark a
-// conversation read. PUT { block, on }: block or unblock a player. The browser pings the recipient
+// conversation read. PUT { block, on }: block or unblock a player. DELETE { id }: delete a message
+// in one of my conversations (sent or received), for both of us; DELETE { with }: the whole
+// conversation with that player. The browser pings the recipient
 // over the city's Realtime channel (no content) so they fetch; everyone else sees nothing.
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
@@ -87,5 +89,19 @@ export async function PUT(req: Request) {
     ? await me.db.from("quest_dm_blocks").delete().eq("blocker", me.uid).eq("blocked", block)
     : await me.db.from("quest_dm_blocks").upsert({ blocker: me.uid, blocked: block });
   if (error) return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}
+
+export async function DELETE(req: Request) {
+  const me = await whoIs(req);
+  if (!me) return NextResponse.json({ error: "Who are you?" }, { status: 401 });
+  const { id, with: other } = ((await req.json().catch(() => ({}))) as { id?: string; with?: string }) ?? {};
+  if (other && UUID.test(other)) {
+    await me.db.from("quest_dm").delete().or(`and(sender.eq.${me.uid},recipient.eq.${other}),and(sender.eq.${other},recipient.eq.${me.uid})`);
+    return NextResponse.json({ ok: true });
+  }
+  if (!id || !UUID.test(id)) return NextResponse.json({ error: "Which message?" }, { status: 400 });
+  const { data } = await me.db.from("quest_dm").delete().eq("id", id).or(`sender.eq.${me.uid},recipient.eq.${me.uid}`).select("id");
+  if (!data?.length) return NextResponse.json({ error: "Message not found." }, { status: 404 });
   return NextResponse.json({ ok: true });
 }

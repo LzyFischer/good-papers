@@ -1710,3 +1710,8 @@ button.shelf-more::after { content: none; }
 .quest-convos button { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 0 .4rem; padding: .45rem .55rem; text-align: left; font: inherit; color: var(--ink); background: none; border: 0; border-radius: 8px; cursor: pointer; }
 .quest-convos button:hover { background: var(--surface); }
 .quest-convos span { grid-column: 1 / -1; color: var(--muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Delete a chat message: a faint ✕ on hover (always on touch screens), then a red "Delete". */
+.quest-del { margin-left: .35rem; padding: 0 .25rem; font: 600 .7rem var(--body); color: inherit; background: none; border: 0; border-radius: 4px; cursor: pointer; opacity: 0; transition: opacity .12s; }
+.quest-chat-list li:hover .quest-del, .quest-del:focus-visible, .quest-del.armed { opacity: .7; }
+.quest-del.armed { opacity: 1; color: #fff; background: #d94848; }
+@media (hover: none) { .quest-del { opacity: .5; } }

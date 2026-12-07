@@ -303,6 +303,55 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     const r = await fetch("/api/quest-dm", { method: "PUT", headers: { "Content-Type": "application/json", ...dmHeaders }, body: JSON.stringify({ block: id, on }) });
     if (r.ok) setBlocked((b) => (on ? [...b, id] : b.filter((x) => x !== id)));
   }
+  // Deleting: my own hall chat messages (remembered in this browser, the server checks), and any
+  // message in my private conversations (gone for both). Two clicks: ✕, then Delete.
+  const [mine, setMine] = useState<string[]>([]);
+  const [armed, setArmed] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setMine(JSON.parse(localStorage.getItem("gp_quest_mine") ?? "[]"));
+    } catch {}
+  }, []);
+  function rememberMine(id: string) {
+    setMine((m) => {
+      const next = [...m, id].slice(-200);
+      try {
+        localStorage.setItem("gp_quest_mine", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }
+  async function deleteChat(id: string) {
+    setArmed(null);
+    if (!auth) return;
+    const r = await fetch("/api/quest-chat", { method: "DELETE", headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.access_token}` }, body: JSON.stringify({ id }) });
+    if (!r.ok) return say("Couldn't delete that");
+    setChat((c) => c.filter((m) => m.id !== id));
+    chatChannel.current?.send({ type: "broadcast", event: "del", payload: { id } });
+  }
+  async function deleteDm(m: Dm) {
+    setArmed(null);
+    if (!dmHeaders) return;
+    const r = await fetch("/api/quest-dm", { method: "DELETE", headers: { "Content-Type": "application/json", ...dmHeaders }, body: JSON.stringify({ id: m.id }) });
+    if (!r.ok) return say("Couldn't delete that");
+    setDms((d) => d.filter((x) => x.id !== m.id));
+    chatChannel.current?.send({ type: "broadcast", event: "dm", payload: { to: m.sender === uid ? m.recipient : m.sender } });
+  }
+  async function deleteConvo(other: string) {
+    setArmed(null);
+    if (!dmHeaders) return;
+    const r = await fetch("/api/quest-dm", { method: "DELETE", headers: { "Content-Type": "application/json", ...dmHeaders }, body: JSON.stringify({ with: other }) });
+    if (!r.ok) return say("Couldn't delete that");
+    setDms((d) => d.filter((x) => x.sender !== other && x.recipient !== other));
+    setDmWith(null);
+    chatChannel.current?.send({ type: "broadcast", event: "dm", payload: { to: other } });
+  }
+  const delBtn = (id: string, run: () => void) =>
+    armed === id ? (
+      <button className="quest-del armed" onClick={run}>Delete</button>
+    ) : (
+      <button className="quest-del" onClick={() => setArmed(id)} aria-label="Delete this message">✕</button>
+    );
   // The chat list scrolls; it follows new messages unless the reader has scrolled up to read.
   const chatList = useRef<HTMLOListElement>(null);
   const atBottom = useRef(true);
@@ -481,6 +530,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     ch.on("broadcast", { event: "dm" }, ({ payload }) => {
       if (payload?.to === meId) dmPing.current();
     });
+    ch.on("broadcast", { event: "del" }, ({ payload }) => setChat((c) => c.filter((m) => m.id !== payload?.id)));
     ch.subscribe();
     fetch(`/api/quest-chat?s=${city}`)
       .then((r) => (r.ok ? r.json() : { messages: [] }))
@@ -513,6 +563,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     if (!r.ok) return setChatError(j.error ?? "Your message wasn't sent.");
     setDraft("");
     setChat((c) => [...c, j.message].slice(-60));
+    rememberMine(j.message.id);
     chatChannel.current?.send({ type: "broadcast", event: "chat", payload: { ...j.message, pid: me?.id } });
     if (me) speech.current.set(me.id, { text: body, until: performance.now() + SAY_MS });
     sfx("tap");
@@ -1170,6 +1221,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                           {chat.map((m) => (
                             <li key={m.id}>
                               <b>{m.nick}</b> {m.body}
+                              {auth && mine.includes(m.id) && delBtn(m.id, () => deleteChat(m.id))}
                             </li>
                           ))}
                         </ol>
@@ -1187,6 +1239,11 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                         <div className="quest-dm-top">
                           <button className="quest-link" onClick={() => setDmWith(null)}>‹ All</button>
                           <b>{dmWith.nick}</b>
+                          {thread.length > 0 && (armed === `chat:${dmWith.id}` ? (
+                            <button className="quest-del armed" onClick={() => deleteConvo(dmWith.id)}>Delete chat for both</button>
+                          ) : (
+                            <button className="quest-link quest-block" onClick={() => setArmed(`chat:${dmWith.id}`)}>Delete chat</button>
+                          ))}
                           <button className="quest-link quest-block" onClick={() => setBlock(dmWith.id, !blocked.includes(dmWith.id))}>{blocked.includes(dmWith.id) ? "Unblock" : "Block"}</button>
                         </div>
                         <ol className="quest-chat-list quest-dm-list" aria-live="polite" ref={chatList} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
@@ -1194,7 +1251,10 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                           {thread.map((m) => (
                             <li key={m.id} className={m.sender === uid ? "mine" : undefined}>
                               <span>{m.body}</span>
-                              <small>{new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</small>
+                              <small>
+                                {new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                                {delBtn(m.id, () => deleteDm(m))}
+                              </small>
                             </li>
                           ))}
                         </ol>

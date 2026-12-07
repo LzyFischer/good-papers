@@ -1,7 +1,7 @@
 // Find posters & friends chat, one per city (Sydney, Atlanta, Paris), shared by all its poster
 // sessions. GET ?s=<city>: the latest messages, for anyone (older per-session messages in that city
 // included); POST { s, body }:
-// post one, signed in only, at most 30 an hour. Players show as nicknames (lib/questNames.ts),
+// post one, signed in only, at most 30 an hour; DELETE { id }: delete one of your own. Players show as nicknames (lib/questNames.ts),
 // or as a name they picked ({ name }, checked by cleanName); never user ids or emails. Others in the hall get new messages over Supabase Realtime from the poster.
 import { NextResponse } from "next/server";
 import { authedUser } from "@/lib/authed";
@@ -43,4 +43,14 @@ export async function POST(req: Request) {
     .single();
   if (error) return NextResponse.json({ error: "Your message wasn't sent." }, { status: 500 });
   return NextResponse.json({ message: data });
+}
+
+export async function DELETE(req: Request) {
+  const me = await authedUser(req);
+  if (!me) return NextResponse.json({ error: "Sign in." }, { status: 401 });
+  const { id } = ((await req.json().catch(() => ({}))) as { id?: string }) ?? {};
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "Which message?" }, { status: 400 });
+  const { data } = await me.db.from("quest_chat").delete().eq("id", id).eq("user_id", me.uid).select("id");
+  if (!data?.length) return NextResponse.json({ error: "Only your own messages can be deleted." }, { status: 404 });
+  return NextResponse.json({ ok: true });
 }
