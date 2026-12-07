@@ -1030,6 +1030,8 @@ button.shelf-more::after { content: none; }
 .how-kicker { font: 800 .72rem var(--body); letter-spacing: .12em; text-transform: uppercase; color: var(--lime); }
 .how-hero h1 { margin: .5rem 0 .7rem; font: 800 clamp(2rem, 4.5vw, 3.1rem)/1.05 var(--display); letter-spacing: -.03em; }
 .how-hero p { margin: 0; max-width: 40rem; font-size: 1.08rem; line-height: 1.55; color: var(--night-muted); }
+.how-hero p a { color: inherit; text-decoration: underline; text-decoration-color: var(--lime); text-underline-offset: 3px; }
+.how-hero p a:hover { color: var(--lime); }
 .how-chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.2rem; }
 .how-chips span { padding: .35rem .8rem; border-radius: 999px; background: #23262c; color: var(--lime); font: 700 .82rem var(--body); }
 /* Left-aligned with the header: the text column on the left, "On this page" on the right. */

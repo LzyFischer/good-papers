@@ -53,7 +53,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </Link>
             <nav className="nav" aria-label="Sections">
               <NavConferences />
-              <Link href="/how">How it works</Link>
+              <Link href="/how">How</Link>
+              <Link href="/contact">Contact</Link>
             </nav>
             <SearchForm />
             <MessagesButton />

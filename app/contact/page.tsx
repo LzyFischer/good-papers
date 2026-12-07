@@ -10,7 +10,8 @@ export default function ContactPage() {
         <div className="wrap">
           <span className="how-kicker">Contact</span>
           <h1>Tell us what you think</h1>
-          <p>A bug, a score that looks wrong, an idea for the site: every message is read by the person who builds Good Papers.</p>
+          <p>A bug, a score that looks wrong, an idea for the site: every message is read by{" "}
+            <a href="https://lzyfischer.github.io/">Zhenyu Lei</a>, who builds Good Papers.</p>
         </div>
       </section>
       <div className="wrap how-layout">
