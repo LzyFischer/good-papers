@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { CopyLine } from "@/components/AgentsPanel";
+import { BIBTEX, PAPER } from "@/lib/cite";
 import { ContactForm } from "./ContactForm";
 
 export const metadata: Metadata = { title: "Contact", description: "Report a bug, question a score or suggest an idea." };
@@ -18,6 +20,16 @@ export default function ContactPage() {
         <div className="how-body">
           <section className="how-sec">
             <ContactForm />
+          </section>
+          <section id="cite" className="how-sec">
+            <h2>Cite Good Papers</h2>
+            <p>
+              Using the site or its scores in your work? Please cite{" "}
+              <a href={PAPER}>Good Papers: Telling Which Research Papers Are Worth Reading</a> (WSDM 2027 Demo Track):
+            </p>
+            <div className="how-cite">
+              <CopyLine text={BIBTEX} />
+            </div>
           </section>
           <section className="how-sec how-foot">
             <p>
