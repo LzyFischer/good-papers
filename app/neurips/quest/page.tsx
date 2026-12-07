@@ -24,13 +24,6 @@ export default async function QuestPage({ searchParams }: Props) {
   const papers = session ? await questPapers(session.name) : [];
   const labels = Object.fromEntries([...new Set(papers.map((p) => p.a).filter(Boolean))].map((a) => [a, AREAS[a!]?.label ?? a]));
   return (
-    <>
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap"
-        precedence="default" // React 19 hoists it into <head>
-      />
-      <NeuripsQuest city={city} sessions={sessions} session={session ?? null} papers={papers} labels={labels} go={go && /^[SAP]\d+$/.test(go) ? go : undefined} />
-    </>
+    <NeuripsQuest city={city} sessions={sessions} session={session ?? null} papers={papers} labels={labels} go={go && /^[SAP]\d+$/.test(go) ? go : undefined} />
   );
 }

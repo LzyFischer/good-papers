@@ -1,5 +1,5 @@
 "use client";
-// NeurIPS Quest: a poster session drawn as a pixel-art hall. Tap any poster and the explorer
+// NeurIPS Quest: a poster session drawn as a floor plan of the hall, in the site's colours. Tap any poster and the explorer
 // walks there; pick topics for a quest of the best posters in them. Wandering attendees drop
 // hints, coffee speeds you up, and one golden poster is hidden in every hall. Visits and votes
 // earn XP, levels and badges (kept in this browser); signed-in readers' votes are real votes.
@@ -21,7 +21,6 @@ const ZONES: Record<City, string> = { Sydney: "Australia/Sydney", Atlanta: "Amer
 const QUEST_SIZE = 8;
 const STORE = "gp_quest";
 const MUTE = "gp_quest_mute";
-const TONES = ["#8b8fa0", "#8b8fa0", "#c37ad2", "#7c82f0", "#33b0dd", "#4fbf4f"]; // by tier tone 0..5
 
 // ---- Hall geometry, in canvas pixels. Islands of double-sided boards with aisles between. ----
 // Laid out from the real board numbers: S1004 is row 10, place 4. Long rows are cut into
@@ -143,7 +142,7 @@ type Npc = Pt & { path: Pt[]; look: (typeof FOLKS)[number]; talkUntil: number; n
 // Someone on the map you tapped: an attendee bot or another player.
 type Target = Pt & { nick: string; id?: string; skill?: number };
 type Duel = { id: string; pairs: [string, string][]; opp: Opponent };
-type Float = Pt & { text: string; t0: number; color: string };
+type Float = Pt & { text: string; t0: number };
 type Spark = Pt & { vx: number; vy: number; t0: number; color: string };
 
 // ---- 8-bit sounds (square waves), off when muted ----
@@ -328,7 +327,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
         setDuel({ id: m.id, pairs: m.pairs ?? [], opp: { nick: m.nick, id: m.from } });
       } else if ((m.kind === "decline" || m.kind === "busy") && cur.pending?.id === m.id) {
         setPending(null);
-        setToast(m.kind === "busy" ? `${m.nick.toUpperCase()} IS BUSY` : `${m.nick.toUpperCase()} DECLINED`);
+        setToast(m.kind === "busy" ? `${m.nick} is busy` : `${m.nick} declined`);
       } else if (m.kind === "answer" && cur.duel?.id === m.id && m.answer) {
         setTheirs((t) => ({ ...t, [m.round!]: m.answer! }));
       }
@@ -379,7 +378,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
   function challenge(t: Target) {
     setTarget(null);
     const pairs = makePairs(papers);
-    if (pairs.length < 3) return say("NOT ENOUGH RATED POSTERS HERE");
+    if (pairs.length < 3) return say("Not enough rated posters here");
     if (t.skill !== undefined) { // an attendee: play right away
       setTheirs({});
       setDuel({ id: crypto.randomUUID(), pairs, opp: { nick: t.nick, skill: t.skill } });
@@ -489,17 +488,17 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     if (!q) return;
     const hit = papers.find((p) => p.b.toLowerCase() === q || p.b.slice(1) === q) ?? papers.find((p) => p.t.toLowerCase().includes(q)) ?? papers.find((p) => p.au.some((a) => a.toLowerCase().includes(q)));
     if (hit) return goTo(hit);
-    if (/^[sap]?\d{3,4}$/.test(q)) return say("NO SUCH BOARD IN THIS SESSION");
-    if (q.length < 3) return say("TYPE A FEW MORE LETTERS");
-    say("SEARCHING ALL SESSIONS…");
+    if (/^[sap]?\d{3,4}$/.test(q)) return say("No such board in this session");
+    if (q.length < 3) return say("Type a few more letters");
+    say("Searching all sessions…");
     const res = await fetch(`/api/quest-find?q=${encodeURIComponent(q)}`).then((r) => r.json()).catch(() => null);
     const hits = ((res?.hits ?? []) as { s: string; city: City; b: string; t: string }[]).filter((h) => h.s !== session?.name);
-    if (!hits.length) return say("NOT FOUND IN ANY SESSION");
+    if (!hits.length) return say("Not found in any session");
     if (hits.length === 1) {
-      say(`OFF TO ${hits[0].s.toUpperCase()}…`);
+      say(`Off to ${hits[0].s}…`);
       return router.push(hallLink(hits[0]));
     }
-    say(`${hits.length} MATCHES IN OTHER SESSIONS`);
+    say(`${hits.length} matches in other sessions`);
     setElsewhere(hits);
   }
   // Arrived from a search in another session: walk to the board once the hall is drawn.
@@ -523,10 +522,10 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     return () => { live = false; };
   }, [open]);
   function nextStop() {
-    if (walker.current.path.length) return say("ON MY WAY…");
+    if (walker.current.path.length) return say("On my way…");
     const next = remaining[0];
     if (next) goTo(next);
-    else say("ALL QUEST POSTERS VISITED ★");
+    else say("All quest posters visited ★");
   }
 
   // Arriving at a poster counts as a visit: XP, sparkles, and the poster card.
@@ -541,16 +540,16 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
       }
       const cur = progRef.current;
       if (isGold) {
-        wd.floats.push({ x: s.x, y: s.y - 4, text: "+50 GOLD!", t0: now, color: "#ffcc33" });
+        wd.floats.push({ x: s.x, y: s.y - 4, text: "+50 gold!", t0: now });
         save({ ...cur, xp: cur.xp + 50, gold: [...cur.gold, goldKey] });
         sfx("gold");
-        say("🌟 YOU FOUND THE GOLDEN POSTER!");
+        say("🌟 You found the golden poster!");
         return;
       }
       if (cur.visited.includes(p.id)) return sfx("tap");
       const must = p.tone === 5;
       const gain = 10 + (must ? 5 : 0);
-      wd.floats.push({ x: s.x, y: s.y - 4, text: `+${gain}`, t0: now, color: "#d2f54a" });
+      wd.floats.push({ x: s.x, y: s.y - 4, text: `+${gain}`, t0: now });
       save({ ...cur, xp: cur.xp + gain, visited: [...cur.visited, p.id], mustSeen: cur.mustSeen + (must ? 1 : 0), steps: cur.steps + Math.round(walker.current.walked / 3) });
       walker.current.walked = 0;
       sfx("arrive");
@@ -563,11 +562,11 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
       wd.coffees = wd.coffees.filter((x) => x !== c);
       setTimeout(() => wd.coffees.push({ ...randomStand() }), 4000);
       w.boostUntil = now + 6000;
-      wd.floats.push({ x: c.x - 6, y: c.y - 10, text: "+5 ☕", t0: now, color: "#f4efe2" });
+      wd.floats.push({ x: c.x - 6, y: c.y - 10, text: "+5 ☕", t0: now });
       const cur = progRef.current;
       save({ ...cur, xp: cur.xp + 5, coffee: cur.coffee + 1 });
       sfx("coin");
-      say("☕ CAFFEINE! SPEED UP");
+      say("☕ Caffeine! Speed up");
     },
     [save, sfx, randomStand],
   );
@@ -582,17 +581,17 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
   }, [prog.visited, quest]);
 
   async function vote(p: QuestPaper, up: boolean) {
-    if (!auth) return say("SIGN IN SO YOUR VOTE COUNTS");
+    if (!auth) return say("Sign in so your vote counts");
     const db = browserClient();
     const { error } = await db.from("ratings").upsert({ user_id: auth.user.id, paper_id: p.id, worth_reading: up }, { onConflict: "user_id,paper_id" });
-    if (error) return say("VOTE NOT SAVED, TRY AGAIN");
+    if (error) return say("Vote not saved, try again");
     await setMyVote(auth.user.id, p.id, up);
     window.dispatchEvent(new CustomEvent("gp-voted", { detail: { id: p.id, prev: undefined, next: up } }));
     fetch("/api/voted", { method: "POST", headers: { Authorization: `Bearer ${auth.access_token}` }, body: JSON.stringify({ id: p.id }) }).catch(() => {});
     if (voted[p.id] === undefined) save({ ...progRef.current, xp: progRef.current.xp + 5, votes: progRef.current.votes + 1 });
     setVoted((v) => ({ ...v, [p.id]: up }));
     sfx("vote");
-    say(up ? "+5 XP · VOTE CAST ♥" : "+5 XP · VOTE CAST");
+    say(up ? "+5 XP · vote cast ♥" : "+5 XP · vote cast");
   }
 
   // ---- The game loop ----
@@ -613,6 +612,17 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(cv);
+    // Colours and type from the theme's CSS variables. Boards are neutral except the well rated:
+    // must reads in the top tier's colour, highly rated ones in a 40% tint of it. Visited ones fade.
+    const css = getComputedStyle(cv), v = (n: string) => css.getPropertyValue(n).trim();
+    const disp = v("--display") || "sans-serif", body = v("--body") || "sans-serif";
+    const P = {
+      floor: v("--surface"), grid: v("--line"), wall: v("--line-strong"), door: v("--lime"), text: v("--ink"), muted: v("--muted"),
+      frame: v("--line-strong"), core: v("--line"), must: v("--t5"), plain: v("--line-strong"),
+      seen: v("--line"), tag: v("--surface"),
+      fTitle: `700 8px ${disp}`, fRow: `600 5px ${body}`, fNick: `600 6px ${body}`, fFloat: `800 7px ${disp}`,
+    };
+    const boardColor = (p: QuestPaper) => (p.x || p.tone < 4 ? P.plain : P.must);
     let raf = 0, last = performance.now();
     const step = (o: Pt & { path: Pt[] }, v: number) => {
       const b = o.path[0], dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy);
@@ -635,65 +645,78 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
       g.setTransform(S, 0, 0, S, 0, 0);
       g.imageSmoothingEnabled = false;
       // floor, walls, entrance
-      for (let y = 0; y < hall.h; y += 8) for (let x = 0; x < hall.w; x += 8) {
-        g.fillStyle = ((x + y) / 8) % 2 ? "#2b2f45" : "#2f344c";
-        g.fillRect(x, y, 8, 8);
-      }
-      g.fillStyle = "#11131d";
-      g.fillRect(0, 0, hall.w, 4); g.fillRect(0, 0, 4, hall.h); g.fillRect(hall.w - 4, 0, 4, hall.h); g.fillRect(0, hall.h - 4, hall.w, 4);
-      g.fillStyle = "#d2f54a";
+      g.fillStyle = P.floor;
+      g.fillRect(0, 0, hall.w, hall.h);
+      g.strokeStyle = P.grid; g.lineWidth = 1 / S;
+      g.beginPath();
+      for (let x = 8; x < hall.w; x += 8) { g.moveTo(x, 0); g.lineTo(x, hall.h); }
+      for (let y = 8; y < hall.h; y += 8) { g.moveTo(0, y); g.lineTo(hall.w, y); }
+      g.stroke();
+      const wall = 2;
+      g.fillStyle = P.wall;
+      g.fillRect(0, 0, hall.w, wall); g.fillRect(0, 0, wall, hall.h); g.fillRect(hall.w - wall, 0, wall, hall.h); g.fillRect(0, hall.h - wall, hall.w, wall);
+      g.fillStyle = P.door;
       g.fillRect(hall.door.x - 10, hall.h - 4, 20, 4);
-      g.font = "8px 'Press Start 2P', monospace";
-      g.fillStyle = "#f4efe2";
-      const room = (session?.room ?? "HALL").toUpperCase();
-      for (let px = 8; px > 4 && g.measureText(room).width > hall.w - 18; px--) g.font = `${px - 1}px 'Press Start 2P', monospace`;
+      g.font = P.fTitle;
+      g.fillStyle = P.text;
+      const room = session?.room ?? "Hall";
+      for (let px = 8; px > 4 && g.measureText(room).width > hall.w - 18; px--) g.font = P.fTitle.replace("8px", `${px - 1}px`);
       g.fillText(room, 9, 17);
-      g.font = "8px 'Press Start 2P', monospace";
-      g.fillText("ENTRANCE", hall.door.x - 31, hall.h - 9);
+      g.font = P.fTitle;
+      g.fillStyle = P.muted;
+      const door = "Entrance";
+      g.fillText(door, hall.door.x - g.measureText(door).width / 2, hall.h - 9);
       // islands and boards
-      g.font = "8px VT323, monospace";
+      g.font = P.fRow;
       for (const isl of hall.islands) {
-        g.fillStyle = "#11131d";
+        // White island with a hairline edge, so the gap between two boards shows.
+        g.fillStyle = P.floor;
         g.fillRect(isl.x - 1, isl.y - 1, ISL_W + 2, isl.n * CELL_H + 1);
-        g.fillStyle = "#4a3a2c";
+        g.strokeStyle = P.frame; g.lineWidth = 1 / S;
+        g.strokeRect(isl.x - 1, isl.y - 1, ISL_W + 2, isl.n * CELL_H + 1);
+        g.fillStyle = P.core;
         g.fillRect(isl.x + BOARD_W, isl.y, ISL_W - 2 * BOARD_W, isl.n * CELL_H - 1);
         if (isl.label) { // the row number, as on the hall's signs
-          g.fillStyle = "#8b8fa0";
-          g.fillText(isl.label, isl.x + ISL_W / 2 - isl.label.length * 2, isl.y - 2);
+          g.fillStyle = P.muted;
+          g.fillText(isl.label, isl.x + ISL_W / 2 - g.measureText(isl.label).width / 2, isl.y - 2);
         }
       }
-      g.font = "8px 'Press Start 2P', monospace";
       const pulse = Math.floor(t / 300) % 2;
       for (const p of papers) {
         const s = spots.get(p.id)!;
         const seen = visited.has(p.id), inQ = qIds.has(p.id), gold = golden?.id === p.id && !goldFound;
-        g.fillStyle = gold ? (Math.floor(t / 160) % 2 ? "#ffcc33" : "#fff6c2") : seen ? "#8b8fa0" : inQ ? (pulse ? "#ffcc33" : "#ffe28a") : p.tone === 5 ? "#3f7a46" : p.x ? "#33364a" : "#4a4f66";
+        g.fillStyle = gold ? (Math.floor(t / 160) % 2 ? "#ffcc33" : "#fff6c2") : seen ? P.seen : inQ ? (pulse ? P.text : P.muted) : boardColor(p);
+        if (!gold && !seen && !inQ && !p.x && p.tone === 4) { // highly rated: a tint of the must-read green
+          g.fillStyle = P.floor; g.fillRect(s.x, s.y, BOARD_W, CELL_H - 2);
+          g.fillStyle = P.must; g.globalAlpha = 0.4;
+        }
         g.fillRect(s.x, s.y, BOARD_W, CELL_H - 2);
+        g.globalAlpha = 1;
         if (gold) { // twinkles around the golden poster
           g.fillStyle = "#fff6c2";
           const k = Math.floor(t / 200) % 4;
           g.fillRect(s.x + [-2, 5, 6, -3][k], s.y + [-2, -1, 4, 5][k], 1, 1);
         } else if (inQ && !seen) { // star flag over each quest poster
           const fx = s.face ? s.x + BOARD_W + 1 : s.x - 4;
-          g.fillStyle = "#ffcc33";
+          g.fillStyle = P.text;
           g.fillRect(fx + 1, s.y - 2, 1, 1); g.fillRect(fx, s.y - 1, 3, 1); g.fillRect(fx + 1, s.y, 1, 1);
         }
         if (open?.id === p.id || w.goal?.id === p.id) {
-          g.strokeStyle = "#ffffff";
+          g.strokeStyle = P.text;
           g.lineWidth = 1;
           g.strokeRect(s.x - 0.5, s.y - 0.5, BOARD_W + 1, CELL_H - 1);
         }
       }
       // coffee cups with a wisp of steam
       for (const c of wd.coffees) {
-        g.fillStyle = "#f4efe2"; g.fillRect(c.x - 2, c.y - 3, 4, 4);
-        g.fillStyle = "#6b3e1e"; g.fillRect(c.x - 1, c.y - 3, 2, 1);
-        g.fillStyle = "#f4efe2"; g.fillRect(c.x + 2, c.y - 2, 1, 2);
-        g.fillStyle = "rgba(244,239,226,.6)"; g.fillRect(c.x - 1 + (Math.floor(t / 250) % 2), c.y - 6, 1, 2);
+        g.fillStyle = "#b5713a"; g.fillRect(c.x - 2, c.y - 3, 4, 4);
+        g.fillStyle = "#4a2a14"; g.fillRect(c.x - 1, c.y - 3, 2, 1);
+        g.fillStyle = "#b5713a"; g.fillRect(c.x + 2, c.y - 2, 1, 2);
+        g.fillStyle = P.muted; g.fillRect(c.x - 1 + (Math.floor(t / 250) % 2), c.y - 6, 1, 2);
       }
       // the route ahead, as dots
       if (w.path.length) {
-        g.fillStyle = "#ffcc33";
+        g.fillStyle = P.text;
         let a: Pt = { x: w.x, y: w.y };
         for (const b of w.path) {
           const n = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
@@ -719,14 +742,14 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
         setTimeout(() => setBubble((b) => (b?.text === line ? null : b)), 3500);
       }
       // other players, with their nicknames
-      g.font = "10px VT323, monospace";
+      g.font = P.fNick;
       for (const o of others.current.values()) {
         if (o.path.length) step(o, 120 * dt);
         sprite(o.x, o.y, o.path.length ? Math.floor(t / 120) % 2 : 0, o.look);
         const tw = g.measureText(o.nick).width;
-        g.fillStyle = "rgba(17,19,29,.75)";
+        g.fillStyle = P.tag;
         g.fillRect(Math.round(o.x - tw / 2) - 1, Math.round(o.y) - 18, Math.ceil(tw) + 2, 8);
-        g.fillStyle = o.look.S;
+        g.fillStyle = P.text;
         g.fillText(o.nick, Math.round(o.x - tw / 2), Math.round(o.y) - 11);
       }
       // the explorer
@@ -754,13 +777,13 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
         g.fillRect(Math.round(s.x + s.vx * k), Math.round(s.y + s.vy * k + 60 * k * k), 1, 1);
       }
       wd.floats = wd.floats.filter((f) => t - f.t0 < 1100);
-      g.font = "8px 'Press Start 2P', monospace";
+      g.font = P.fFloat;
       for (const f of wd.floats) {
         const k = (t - f.t0) / 1100;
-        g.fillStyle = "#11131d";
+        g.fillStyle = P.floor;
         const fy = Math.round(f.y - k * 14);
         g.fillText(f.text, f.x + 1, fy + 1);
-        g.fillStyle = f.color;
+        g.fillStyle = P.text;
         g.fillText(f.text, f.x, fy);
       }
       raf = requestAnimationFrame(frame);
@@ -823,19 +846,19 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
         <header className="quest-head">
           <div>
             <p className="quest-crumb"><Link href="/neurips">← NeurIPS 2026</Link></p>
-            <h1>FIND POSTERS</h1>
+            <h1>Find posters</h1>
             <p className="quest-sub">Every board in the hall. Type a board number or title, or tap a poster to walk there.</p>
           </div>
           <div className="quest-player">
-            <b>LV.{lvl + 1} {LEVELS[lvl].toUpperCase()}</b>
+            <b>Lv.{lvl + 1} {LEVELS[lvl]}</b>
             <span className="quest-xp"><i style={{ width: `${prog.xp % 100}%` }} /></span>
-            <small>{prog.xp} XP · {prog.steps} STEPS · {prog.badges.length}/{BADGES.length} BADGES</small>
+            <small>{prog.xp} XP · {prog.steps} steps · {prog.badges.length}/{BADGES.length} badges</small>
           </div>
         </header>
 
         <nav className="quest-tabs" aria-label="City">
           {CITY_LIST.map((c) => (
-            <Link key={c} href={`/neurips/quest?city=${c}`} aria-current={c === city ? "page" : undefined}>{c.toUpperCase()}</Link>
+            <Link key={c} href={`/neurips/quest?city=${c}`} aria-current={c === city ? "page" : undefined}>{c}</Link>
           ))}
         </nav>
         <nav className="quest-sessions" aria-label="Poster session">
@@ -857,7 +880,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
             </p>
             <form className="quest-find" onSubmit={findBoard}>
               <input value={find} onChange={(e) => setFind(e.target.value)} placeholder={`Board (${papers[0]?.b ?? "S1004"}), title or author`} aria-label="Find a poster by board number, title or author" />
-              <button className="quest-btn">FIND</button>
+              <button className="quest-btn">Find</button>
             </form>
             {elsewhere && (
               <ul className="quest-elsewhere" aria-label="Matches in other sessions">
@@ -887,7 +910,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                       <b>{target.nick}</b>
                       {target.skill !== undefined ? <small>Attendee · skill {Math.round(target.skill * 10)}/10</small> : <small>Player</small>}
                       <span className="quest-row">
-                        <button className="quest-btn" onClick={() => challenge(target)}>⚔️ CHALLENGE</button>
+                        <button className="quest-btn" onClick={() => challenge(target)}>⚔️ Challenge</button>
                         <button className="quest-btn alt" onClick={() => setTarget(null)}>✕</button>
                       </span>
                     </div>
@@ -900,28 +923,30 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                   </div>
                 </div>
                 <div className="quest-hud">
-                  <button className="quest-btn" onClick={nextStop}>{prog.visited.some((id) => quest.some((q) => q.id === id)) ? "NEXT QUEST POSTER ›" : "▶ START QUEST"}</button>
-                  <span className="quest-count">{quest.length - remaining.length}/{quest.length} QUEST</span>
-                  <span className="quest-count quest-here" title={me ? `You are ${me.nick}` : undefined}>👥 {here} HERE</span>
+                  <button className="quest-btn" onClick={nextStop}>{prog.visited.some((id) => quest.some((q) => q.id === id)) ? "Next quest poster ›" : "▶ Start quest"}</button>
+                  <span className="quest-count">{quest.length - remaining.length}/{quest.length} quest</span>
+                  <span className="quest-count quest-here" title={me ? `You are ${me.nick}` : undefined}>👥 {here} here</span>
                   <button className="quest-btn alt quest-mute" onClick={toggleMute} aria-label={muted ? "Sound on" : "Sound off"}>{muted ? "🔇" : "🔊"}</button>
                 </div>
                 <div className="quest-legend">
-                  <span><i style={{ background: "#ffcc33" }} />Your quest</span>
-                  <span><i style={{ background: "#fff6c2" }} />Golden poster (+50)</span>
-                  <span><i style={{ background: "#3f7a46" }} />Must reads</span>
-                  <span><i style={{ background: "#8b8fa0" }} />Visited</span>
+                  <span><i style={{ background: "var(--ink)" }} />Your quest</span>
+                  <span><i style={{ background: "#ffcc33" }} />Golden poster (+50)</span>
+                  <span><i style={{ background: "var(--t5)" }} />Must read</span>
+                  <span><i style={{ background: "color-mix(in srgb, var(--t5) 40%, var(--surface))" }} />Highly rated</span>
+                  <span><i style={{ background: "var(--line-strong)" }} />Others</span>
+                  <span><i style={{ background: "var(--line)", boxShadow: "inset 0 0 0 1px var(--line-strong)" }} />Visited</span>
                   <span>☕ Coffee: speed boost</span>
                 </div>
               </div>
 
               <aside className="quest-side">
-                <h2>POSTER</h2>
+                <h2>Poster</h2>
                 {open ? (
                   <div className="quest-card" aria-label={open.t}>
                     <div className="quest-card-top">
-                      <span className="quest-board">#{open.b} · ROW {open.r}</span>
-                      <span className="quest-tier" style={{ background: TONES[open.tone] }}>
-                        {open.tier.toUpperCase()}{voted[open.id] !== undefined ? ` ${open.pct}%` : ""}
+                      <span className="quest-board">#{open.b} · row {open.r}</span>
+                      <span className="quest-tier" style={{ background: open.x ? "var(--muted)" : `var(--t${Math.max(1, open.tone)})` }}>
+                        {open.tier}{voted[open.id] !== undefined ? ` ${open.pct}%` : ""}
                       </span>
                       <button className="quest-x" onClick={() => setOpen(null)} aria-label="Close">✕</button>
                     </div>
@@ -934,13 +959,13 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                     {open.a && labels[open.a] && <p className="quest-meta">{labels[open.a]}</p>}
                     {more?.id === open.id && more.tldr && <p className="quest-tldr">{more.tldr}</p>}
                     <div className="quest-row">
-                      {!open.x && <button className="quest-btn" onClick={() => vote(open, true)} aria-pressed={voted[open.id] === true}>♥ WORTH IT</button>}
-                      {!open.x && <button className="quest-btn alt" onClick={() => vote(open, false)} aria-pressed={voted[open.id] === false}>✕ NOPE</button>}
-                      <button className="quest-btn alt" onClick={() => goTo(open)}>WALK THERE</button>
+                      {!open.x && <button className="quest-btn" onClick={() => vote(open, true)} aria-pressed={voted[open.id] === true}>♥ Worth it</button>}
+                      {!open.x && <button className="quest-btn alt" onClick={() => vote(open, false)} aria-pressed={voted[open.id] === false}>✕ Nope</button>}
+                      <button className="quest-btn alt" onClick={() => goTo(open)}>Walk there</button>
                       {open.x ? (
-                        open.f && <a className="quest-btn alt" href={`https://openreview.net/forum?id=${open.f}`} target="_blank" rel="noopener noreferrer">OPENREVIEW →</a>
+                        open.f && <a className="quest-btn alt" href={`https://openreview.net/forum?id=${open.f}`} target="_blank" rel="noopener noreferrer">OpenReview →</a>
                       ) : (
-                        <Link className="quest-btn alt" href={`/paper/${open.id}`}>PAPER →</Link>
+                        <Link className="quest-btn alt" href={`/paper/${open.id}`}>Paper →</Link>
                       )}
                     </div>
                     {open.x && <p className="quest-meta">Not rated on Good Papers yet.</p>}
@@ -953,20 +978,20 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                 ) : (
                   <p className="quest-meta">Tap a poster on the map, or find one by its board number.</p>
                 )}
-                <h2 className="quest-badges-h">HALL CHAT</h2>
+                <h2 className="quest-badges-h">Hall chat</h2>
                 <div className="quest-chat">
                   <ol className="quest-chat-list" aria-live="polite">
                     {chat.length === 0 && <li className="quest-meta">No messages yet. Say hi 👋</li>}
                     {chat.map((m) => (
                       <li key={m.id}>
-                        <b style={{ color: lookFor(m.nick).S }}>{m.nick}</b> {m.body}
+                        <b>{m.nick}</b> {m.body}
                       </li>
                     ))}
                   </ol>
                   {auth ? (
                     <form onSubmit={sendChat} className="quest-chat-form">
                       <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={280} placeholder="Which poster is worth it?" aria-label="Message" />
-                      <button className="quest-btn">SEND</button>
+                      <button className="quest-btn">Send</button>
                     </form>
                   ) : (
                     <p className="quest-meta"><button className="quest-link" onClick={() => signIn()}>Sign in</button> to chat. You show up as {me?.nick ?? "a nickname"}, never your real name.</p>
@@ -984,9 +1009,9 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
       {badge && (
         <div className="quest-modal" role="dialog" aria-label="Badge unlocked" onClick={() => setBadge(null)}>
           <div className="quest-modal-box">
-            <p className="quest-kicker">BADGE UNLOCKED!</p>
+            <p className="quest-kicker">Badge unlocked!</p>
             <div className="quest-big">{badge.icon}</div>
-            <h3>{badge.name.toUpperCase()}</h3>
+            <h3>{badge.name}</h3>
             <p className="quest-meta">{badge.how}</p>
             <button className="quest-btn">OK</button>
           </div>
@@ -1009,24 +1034,24 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
       {invite && !duel && (
         <div className="quest-modal" role="dialog" aria-label="Duel invite">
           <div className="quest-modal-box">
-            <p className="quest-kicker">⚔️ CHALLENGE!</p>
-            <h3>{invite.nick.toUpperCase()} WANTS TO DUEL</h3>
+            <p className="quest-kicker">⚔️ Challenge!</p>
+            <h3>{invite.nick} wants to duel</h3>
             {invite.skill !== undefined && <p className="quest-meta">An attendee · skill {Math.round(invite.skill * 10)}/10. Tap anyone on the map to challenge them yourself.</p>}
             <p className="quest-meta">5 rounds: which poster did readers rate higher? 10 seconds each.</p>
             <div className="quest-row">
-              <button className="quest-btn" onClick={() => answerInvite(true)}>ACCEPT</button>
-              <button className="quest-btn alt" onClick={() => answerInvite(false)}>NOT NOW</button>
+              <button className="quest-btn" onClick={() => answerInvite(true)}>Accept</button>
+              <button className="quest-btn alt" onClick={() => answerInvite(false)}>Not now</button>
             </div>
           </div>
         </div>
       )}
-      {pending && <div className="quest-toast" role="status">WAITING FOR {pending.nick.toUpperCase()}…</div>}
+      {pending && <div className="quest-toast" role="status">Waiting for {pending.nick}…</div>}
       {result && !duel && !badge && (
         <div className="quest-modal" role="dialog" aria-label="Duel result">
           <div className="quest-modal-box">
-            <p className="quest-kicker">{result.mine > result.theirs ? "YOU WIN!" : result.mine === result.theirs ? "DRAW!" : "YOU LOSE…"}</p>
+            <p className="quest-kicker">{result.mine > result.theirs ? "You win!" : result.mine === result.theirs ? "Draw!" : "You lose…"}</p>
             <div className="quest-big">{result.mine > result.theirs ? "🏆" : result.mine === result.theirs ? "🤝" : "💀"}</div>
-            <h3>{result.mine} – {result.theirs} vs {result.nick.toUpperCase()}</h3>
+            <h3>{result.mine} – {result.theirs} vs {result.nick}</h3>
             <p className="quest-meta">+{result.mine > result.theirs ? 30 : result.mine === result.theirs ? 15 : 5} XP</p>
             <div className="quest-row">
               <button className="quest-btn" onClick={() => setResult(null)}>OK</button>
@@ -1037,13 +1062,13 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
       {won && !badge && session && (
         <div className="quest-modal" role="dialog" aria-label="Quest complete">
           <div className="quest-modal-box">
-            <p className="quest-kicker">QUEST COMPLETE!</p>
+            <p className="quest-kicker">Quest complete!</p>
             <div className="quest-big">★</div>
-            <h3>{session.name.toUpperCase()}</h3>
+            <h3>{session.name}</h3>
             <p className="quest-meta">{quest.length} posters · +50 XP bonus · Lv.{lvl + 1} {LEVELS[lvl]}</p>
             <div className="quest-row">
-              <button className="quest-btn" onClick={() => { navigator.clipboard?.writeText(share).catch(() => {}); say("COPIED! SHARE IT"); }}>COPY RESULT</button>
-              <button className="quest-btn alt" onClick={() => setWon(false)}>KEEP EXPLORING</button>
+              <button className="quest-btn" onClick={() => { navigator.clipboard?.writeText(share).catch(() => {}); say("Copied! Share it"); }}>Copy result</button>
+              <button className="quest-btn alt" onClick={() => setWon(false)}>Keep exploring</button>
             </div>
           </div>
         </div>

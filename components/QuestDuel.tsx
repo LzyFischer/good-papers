@@ -99,13 +99,13 @@ export function QuestDuel({ papers, pairs, opp, theirs, onAnswer, onDone, sfx }:
   return (
     <div className="quest-modal" role="dialog" aria-label={`Duel against ${opp.nick}`}>
       <div className="quest-modal-box quest-duel">
-        <p className="quest-kicker">⚔️ DUEL · ROUND {round + 1}/{pairs.length}</p>
+        <p className="quest-kicker">⚔️ Duel · round {round + 1}/{pairs.length}</p>
         <div className="quest-duel-score">
           <span>YOU <b>{myScore}</b></span>
-          <span>{opp.nick.toUpperCase()} <b>{theirScore}</b></span>
+          <span>{opp.nick} <b>{theirScore}</b></span>
         </div>
         <span className="quest-xp quest-duel-timer"><i style={{ width: `${(left / ROUND_MS) * 100}%` }} /></span>
-        <h3>WHICH ONE DID READERS RATE HIGHER?</h3>
+        <h3>Which one did readers rate higher?</h3>
         <div className="quest-duel-pair">
           {pair.map((p, i) => {
             const picked = mine[round]?.pick === i, theirsPicked = reveal && other[round]?.pick === i;
@@ -114,10 +114,10 @@ export function QuestDuel({ papers, pairs, opp, theirs, onAnswer, onDone, sfx }:
               <button key={p.id} className={`quest-duel-card ${cls}`} onClick={() => choose(i as 0 | 1)} disabled={reveal || Boolean(mine[round])}>
                 <span className="quest-board">#{p.b}</span>
                 <span className="quest-title">{p.t}</span>
-                {reveal && <span className="quest-duel-tier">{p.tier.toUpperCase()}</span>}
+                {reveal && <span className="quest-duel-tier">{p.tier}</span>}
                 <span className="quest-duel-marks">
                   {picked && <em>YOU</em>}
-                  {theirsPicked && <em>{opp.nick.split(" ")[0].toUpperCase()}</em>}
+                  {theirsPicked && <em>{opp.nick.split(" ")[0]}</em>}
                 </span>
               </button>
             );
