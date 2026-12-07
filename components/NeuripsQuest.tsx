@@ -301,7 +301,9 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
   async function setBlock(id: string, on: boolean) {
     if (!dmHeaders) return;
     const r = await fetch("/api/quest-dm", { method: "PUT", headers: { "Content-Type": "application/json", ...dmHeaders }, body: JSON.stringify({ block: id, on }) });
-    if (r.ok) setBlocked((b) => (on ? [...b, id] : b.filter((x) => x !== id)));
+    if (!r.ok) return say(on ? "Couldn't block, try again" : "Couldn't unblock, try again");
+    setBlocked((b) => (on ? [...b, id] : b.filter((x) => x !== id)));
+    say(on ? "Blocked" : "Unblocked");
   }
   // Deleting: my own hall chat messages (remembered in this browser, the server checks), and any
   // message in my private conversations (gone for both). Two clicks: ✕, then Delete.
