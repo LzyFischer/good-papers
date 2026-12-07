@@ -27,7 +27,7 @@ export function AskBox({ value = "", dark = false }: { value?: string; dark?: bo
           <Link href="/neurips?track=spotlight">Spotlights</Link>
           <Link href="/neurips?track=poster">Posters</Link>
           <span aria-hidden="true">·</span>
-          <Link href="/neurips/quest">Find posters</Link>
+          <Link href="/neurips/quest">Find posters &amp; friends</Link>
         </span>
         {SUGGESTIONS.map((s) => (
           <Link key={s} href={`/ask?q=${encodeURIComponent(s)}`} className="ask-chip">

@@ -4,13 +4,15 @@
 // hints, coffee speeds you up, and one golden poster is hidden in every hall. Visits and votes
 // earn XP, levels and badges (kept in this browser); signed-in readers' votes are real votes.
 // Everyone in the same hall sees each other (Supabase Realtime presence: nickname and where
-// they're headed, nothing else) and can chat (app/api/quest-chat, signed in to post).
+// they're headed, nothing else) and can chat (app/api/quest-chat, signed in to post); each message
+// shows in a bubble over its sender's head. Players can pick a name instead of the nickname
+// (kept in this browser, gp_quest_name).
 // Real board numbers and halls (lib/quest.ts, from neurips.cc's export).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { City, QuestPaper, QuestSession } from "@/lib/quest";
-import { SHIRTS, idHash, nickFor } from "@/lib/questNames";
+import { SHIRTS, cleanName, idHash, nickFor } from "@/lib/questNames";
 import { browserClient } from "@/lib/supabase";
 import { signIn, useSession } from "./AuthButton";
 import { setMyVote } from "./myVotes";
@@ -21,6 +23,7 @@ const ZONES: Record<City, string> = { Sydney: "Australia/Sydney", Atlanta: "Amer
 const QUEST_SIZE = 8;
 const STORE = "gp_quest";
 const MUTE = "gp_quest_mute";
+const SAY_MS = 6000; // how long a chat message stays over its sender's head
 
 // ---- Hall geometry, in canvas pixels. Islands of double-sided boards with aisles between. ----
 // Laid out from the real board numbers: S1004 is row 10, place 4. Long rows are cut into
@@ -126,8 +129,9 @@ const QUIPS = [
   "There's a golden poster in this hall!", "Rebuttal season is over. Finally.",
 ];
 
-type Other = Pt & { path: Pt[]; nick: string; look: { H: string; F: string; S: string } };
+type Other = Pt & { path: Pt[]; nick: string; signed?: boolean; look: { H: string; F: string; S: string } };
 type Chat = { id: string; nick: string; body: string; created_at: string };
+type Dm = { id: string; sender: string; recipient: string; from_nick: string; to_nick: string; body: string; created_at: string; read_at: string | null };
 const lookFor = (id: string) => {
   const h = idHash(id);
   return { H: ["#14161a", "#4a2c1a", "#d9b14a", "#8a3f2a"][h % 4], F: ["#f2c39a", "#e0ac82", "#b07850", "#8a5a3a"][(h >>> 3) % 4], S: SHIRTS[(h >>> 5) % SHIRTS.length] };
@@ -140,7 +144,7 @@ const PERSONAS = [
 ];
 type Npc = Pt & { path: Pt[]; look: (typeof FOLKS)[number]; talkUntil: number; name: string; skill: number };
 // Someone on the map you tapped: an attendee bot or another player.
-type Target = Pt & { nick: string; id?: string; skill?: number };
+type Target = Pt & { nick: string; id?: string; skill?: number; signed?: boolean };
 type Duel = { id: string; pairs: [string, string][]; opp: Opponent };
 type Float = Pt & { text: string; t0: number };
 type Spark = Pt & { vx: number; vy: number; t0: number; color: string };
@@ -214,9 +218,116 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
   const [chat, setChat] = useState<Chat[]>([]);
   const [draft, setDraft] = useState("");
   const [chatError, setChatError] = useState<string | null>(null);
+  // Private messages (app/api/quest-dm): signed-in players only, fetched from the server.
+  const [tab, setTab] = useState<"hall" | "dm">("hall");
+  const [dms, setDms] = useState<Dm[]>([]);
+  const [blocked, setBlocked] = useState<string[]>([]);
+  const [dmWith, setDmWith] = useState<{ id: string; nick: string } | null>(null);
+  const [dmDraft, setDmDraft] = useState("");
+  const [dmError, setDmError] = useState<string | null>(null);
+  const uid = auth?.user.id;
+  const token = auth?.access_token;
+  const loadDms = useCallback(async () => {
+    if (!token) return;
+    const r = await fetch("/api/quest-dm", { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+    if (!r?.ok) return;
+    const j = (await r.json()) as { messages: Dm[]; blocked: string[] };
+    setDms((old) => {
+      if (j.messages.length > old.length && old.length && j.messages[j.messages.length - 1].recipient === uid) say("✉ New message");
+      return j.messages;
+    });
+    setBlocked(j.blocked);
+  }, [token, uid]);
+  const dmPing = useRef(() => {});
+  dmPing.current = () => void loadDms();
+  useEffect(() => {
+    if (!token) return setDms([]);
+    void loadDms();
+    const t = setInterval(() => void loadDms(), 45_000);
+    return () => clearInterval(t);
+  }, [token, loadDms]);
+  const convos = useMemo(() => {
+    const by = new Map<string, { id: string; nick: string; last: string; at: string; unread: number }>();
+    for (const m of dms) {
+      const other = m.sender === uid ? m.recipient : m.sender;
+      const c = by.get(other) ?? { id: other, nick: "", last: "", at: "", unread: 0 };
+      c.nick = m.sender === uid ? m.to_nick : m.from_nick;
+      c.last = m.body;
+      c.at = m.created_at;
+      if (m.recipient === uid && !m.read_at) c.unread++;
+      by.set(other, c);
+    }
+    return [...by.values()].sort((a, b) => b.at.localeCompare(a.at));
+  }, [dms, uid]);
+  const unread = convos.reduce((n, c) => n + c.unread, 0);
+  const thread = dmWith ? dms.filter((m) => m.sender === dmWith.id || m.recipient === dmWith.id) : [];
+  function openDm(who: { id: string; nick: string }) {
+    setTarget(null);
+    if (!auth) return signIn();
+    setTab("dm");
+    setDmWith(who);
+    setDmError(null);
+    document.querySelector(".quest-chatbox")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  // Opening a conversation marks it read.
+  useEffect(() => {
+    if (!token || !dmWith || !dms.some((m) => m.sender === dmWith.id && !m.read_at)) return;
+    const now = new Date().toISOString();
+    setDms((d) => d.map((m) => (m.sender === dmWith.id && !m.read_at ? { ...m, read_at: now } : m)));
+    void fetch("/api/quest-dm", { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ read: dmWith.id }) });
+  }, [dmWith, dms, token]);
+  async function sendDm(e: React.FormEvent) {
+    e.preventDefault();
+    const body = dmDraft.trim();
+    if (!token || !dmWith || !body) return;
+    setDmError(null);
+    const r = await fetch("/api/quest-dm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ to: dmWith.id, toNick: dmWith.nick, body, name: myName ?? undefined }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return setDmError(j.error ?? "Your message wasn't sent.");
+    setDmDraft("");
+    setDms((d) => [...d, j.message]);
+    chatChannel.current?.send({ type: "broadcast", event: "dm", payload: { to: dmWith.id } });
+    sfx("tap");
+  }
+  async function setBlock(id: string, on: boolean) {
+    if (!token) return;
+    const r = await fetch("/api/quest-dm", { method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ block: id, on }) });
+    if (r.ok) setBlocked((b) => (on ? [...b, id] : b.filter((x) => x !== id)));
+  }
+  // The chat list scrolls; it follows new messages unless the reader has scrolled up to read.
+  const chatList = useRef<HTMLOListElement>(null);
+  const atBottom = useRef(true);
+  useEffect(() => {
+    const el = chatList.current;
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [chat, dms, dmWith, tab]);
   const channel = useRef<ReturnType<ReturnType<typeof browserClient>["channel"]> | null>(null);
   // Who I am in the hall: the account for signed-in readers, a random id kept in this browser otherwise.
-  const [me, setMe] = useState<{ id: string; nick: string } | null>(null);
+  const [me, setMe] = useState<{ id: string; nick: string; signed: boolean } | null>(null);
+  const meRef = useRef(me);
+  meRef.current = me;
+  const [myName, setMyName] = useState<string | null>(null);
+  const [naming, setNaming] = useState<string | null>(null); // the name being typed, while editing
+  useEffect(() => {
+    try {
+      setMyName(cleanName(localStorage.getItem("gp_quest_name")));
+    } catch {}
+  }, []);
+  function saveName(e: React.FormEvent | null, typed = naming) {
+    e?.preventDefault();
+    const n = typed?.trim() ? cleanName(typed) : null;
+    if (typed?.trim() && !n) return say("2 to 24 characters, no links");
+    setMyName(n);
+    setNaming(null);
+    try {
+      if (n) localStorage.setItem("gp_quest_name", n);
+      else localStorage.removeItem("gp_quest_name");
+    } catch {}
+  }
   useEffect(() => {
     if (!ready) return;
     let id = auth?.user.id;
@@ -228,8 +339,10 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
         id = crypto.randomUUID();
       }
     }
-    setMe({ id, nick: nickFor(id) });
-  }, [ready, auth]);
+    setMe({ id, nick: myName ?? nickFor(id), signed: Boolean(auth?.user.id) });
+  }, [ready, auth, myName]);
+  // Chat messages float over their sender's head for a few seconds (drawn on the map).
+  const speech = useRef(new Map<string, { text: string; until: number }>());
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -290,28 +403,19 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     const db = browserClient();
     const ch = db.channel(`quest:${session.name}`, { config: { presence: { key: me.id }, broadcast: { self: false } } });
     channel.current = ch;
-    const place = (id: string, m: { nick: string; x: number; y: number }) => {
+    const place = (id: string, m: { nick: string; x: number; y: number; in?: boolean }) => {
       if (id === me.id) return;
       const o = others.current.get(id);
-      if (!o) others.current.set(id, { x: m.x, y: m.y, path: [], nick: m.nick, look: lookFor(m.nick) });
+      if (!o) others.current.set(id, { x: m.x, y: m.y, path: [], nick: m.nick, signed: m.in, look: lookFor(m.nick) });
       else if (Math.abs(o.x - m.x) + Math.abs(o.y - m.y) > 1) o.path = route(o, { x: m.x, y: m.y }, hall);
     };
     ch.on("presence", { event: "sync" }, () => {
-      const st = ch.presenceState<{ nick: string; x: number; y: number }>();
+      const st = ch.presenceState<{ nick: string; x: number; y: number; in?: boolean }>();
       for (const id of [...others.current.keys()]) if (!st[id]) others.current.delete(id);
       for (const [id, metas] of Object.entries(st)) if (metas[0]) place(id, metas[0]);
       setHere(Math.max(1, Object.keys(st).length));
     });
     ch.on("broadcast", { event: "move" }, ({ payload }) => place(payload.id, payload));
-    ch.on("broadcast", { event: "chat" }, ({ payload }) => {
-      const m = payload as Chat & { pid: string };
-      setChat((c) => (c.some((x) => x.id === m.id) ? c : [...c, m].slice(-60)));
-      const o = others.current.get(m.pid);
-      if (o) {
-        setBubble({ x: o.x, y: o.y - 11, text: m.body });
-        setTimeout(() => setBubble((b) => (b?.text === m.body ? null : b)), 4000);
-      }
-    });
     // Duels: invites, answers and replies addressed to me.
     ch.on("broadcast", { event: "duel" }, ({ payload }) => {
       const m = payload as { kind: string; to: string; id: string; from: string; nick: string; pairs?: [string, string][]; round?: number; answer?: Answer };
@@ -333,24 +437,47 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
       }
     });
     ch.subscribe((status) => {
-      if (status === "SUBSCRIBED") ch.track({ nick: me.nick, x: walker.current.x, y: walker.current.y });
+      if (status === "SUBSCRIBED") ch.track({ nick: me.nick, x: walker.current.x, y: walker.current.y, in: me.signed });
     });
-    fetch(`/api/quest-chat?s=${encodeURIComponent(session.name)}`)
-      .then((r) => (r.ok ? r.json() : { messages: [] }))
-      .then((j: { messages: Chat[] }) => setChat(j.messages ?? []))
-      .catch(() => {});
     return () => {
       others.current.clear();
       channel.current = null;
       db.removeChannel(ch);
     };
   }, [session, me, hall]);
+  // One hall chat per city, shared by all its poster sessions, on its own channel; private
+  // message pings go there too (only a ping: the text comes from the server).
+  const chatChannel = useRef<ReturnType<ReturnType<typeof browserClient>["channel"]> | null>(null);
+  const meId = me?.id;
+  useEffect(() => {
+    if (!meId) return;
+    const db = browserClient();
+    const ch = db.channel(`quest-chat:${city}`, { config: { broadcast: { self: false } } });
+    chatChannel.current = ch;
+    ch.on("broadcast", { event: "chat" }, ({ payload }) => {
+      const m = payload as Chat & { pid: string };
+      setChat((c) => (c.some((x) => x.id === m.id) ? c : [...c, m].slice(-60)));
+      if (m.pid) speech.current.set(m.pid, { text: m.body, until: performance.now() + SAY_MS });
+    });
+    ch.on("broadcast", { event: "dm" }, ({ payload }) => {
+      if (payload?.to === meId) dmPing.current();
+    });
+    ch.subscribe();
+    fetch(`/api/quest-chat?s=${city}`)
+      .then((r) => (r.ok ? r.json() : { messages: [] }))
+      .then((j: { messages: Chat[] }) => setChat(j.messages ?? []))
+      .catch(() => {});
+    return () => {
+      chatChannel.current = null;
+      db.removeChannel(ch);
+    };
+  }, [city, meId]);
   // Tell the hall where I'm headed (only when that changes, so it stays cheap).
   const announce = useCallback((to: Pt) => {
     const ch = channel.current;
     if (!ch || !me) return;
     ch.send({ type: "broadcast", event: "move", payload: { id: me.id, nick: me.nick, x: to.x, y: to.y } });
-    ch.track({ nick: me.nick, x: to.x, y: to.y });
+    ch.track({ nick: me.nick, x: to.x, y: to.y, in: me.signed });
   }, [me]);
   async function sendChat(e: React.FormEvent) {
     e.preventDefault();
@@ -361,16 +488,14 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     const r = await fetch("/api/quest-chat", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.access_token}` },
-      body: JSON.stringify({ s: session.name, body }),
+      body: JSON.stringify({ s: city, body, name: myName ?? undefined }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) return setChatError(j.error ?? "Your message wasn't sent.");
     setDraft("");
     setChat((c) => [...c, j.message].slice(-60));
-    channel.current?.send({ type: "broadcast", event: "chat", payload: { ...j.message, pid: me?.id } });
-    const w = walker.current;
-    setBubble({ x: w.x, y: w.y - 11, text: body });
-    setTimeout(() => setBubble((b) => (b?.text === body ? null : b)), 4000);
+    chatChannel.current?.send({ type: "broadcast", event: "chat", payload: { ...j.message, pid: me?.id } });
+    if (me) speech.current.set(me.id, { text: body, until: performance.now() + SAY_MS });
     sfx("tap");
   }
 
@@ -786,7 +911,35 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
         g.fillStyle = P.text;
         g.fillText(f.text, f.x, fy);
       }
+      // what people just said, over their heads
+      for (const [id, m] of speech.current) {
+        if (m.until < t) { speech.current.delete(id); continue; }
+        const o = others.current.get(id);
+        if (id === meRef.current?.id) sayBox(w.x, w.y - 10, m.text);
+        else if (o) sayBox(o.x, o.y - 19, m.text);
+      }
       raf = requestAnimationFrame(frame);
+    };
+    // A speech bubble whose tail points down at (x, y): up to three lines, clipped to the hall.
+    const sayBox = (x: number, y: number, text: string) => {
+      g.font = P.fNick;
+      const lines: string[] = [];
+      let cur = "";
+      for (const word of text.split(" ")) {
+        const next = cur ? `${cur} ${word}` : word;
+        if (cur && g.measureText(next).width > 84) { lines.push(cur); cur = word; } else cur = next;
+      }
+      if (cur) lines.push(cur);
+      const L = lines.slice(0, 3);
+      if (lines.length > 3) L[2] = `${L[2].slice(0, -1)}…`;
+      const bw = Math.min(hall.w - 4, Math.max(...L.map((l) => g.measureText(l).width)) + 6), bh = L.length * 7 + 3;
+      const bx = Math.max(2, Math.min(hall.w - bw - 2, x - bw / 2)), by = Math.max(2, y - bh - 3);
+      const tx = Math.max(bx + 3, Math.min(bx + bw - 3, x));
+      g.fillStyle = P.tag; g.strokeStyle = P.frame; g.lineWidth = 1 / S;
+      g.beginPath(); g.roundRect(bx, by, bw, bh, 2); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(tx - 2, by + bh - 0.5); g.lineTo(tx, by + bh + 3); g.lineTo(tx + 2, by + bh - 0.5); g.fill();
+      g.fillStyle = P.text;
+      L.forEach((l, i) => g.fillText(l, bx + 3, by + 7 + i * 7, bw - 6));
     };
     document.fonts.ready.then(() => (raf = requestAnimationFrame(frame)));
     return () => { cancelAnimationFrame(raf); ro.disconnect(); };
@@ -807,7 +960,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     }
     const player = [...others.current.entries()].find(([, o]) => Math.abs(o.x - x) < 5 && y > o.y - 18 && y < o.y + 2);
     if (player) {
-      setTarget({ x: player[1].x, y: player[1].y - 18, nick: player[1].nick, id: player[0] });
+      setTarget({ x: player[1].x, y: player[1].y - 18, nick: player[1].nick, id: player[0], signed: player[1].signed });
       return sfx("tap");
     }
     setTarget(null);
@@ -835,7 +988,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
 
   const lvl = levelOf(prog.xp);
   const share = session
-    ? `NeurIPS 2026 · Find posters · ${session.name.replace(" Poster Session ", " S")} · ${quest.length}/${quest.length} posters ★ · Lv.${lvl + 1} ${LEVELS[lvl]} · goodpapers.org/neurips/quest`
+    ? `NeurIPS 2026 · Find posters & friends · ${session.name.replace(" Poster Session ", " S")} · ${quest.length}/${quest.length} posters ★ · Lv.${lvl + 1} ${LEVELS[lvl]} · goodpapers.org/neurips/quest`
     : "";
   const tz = session ? ZONES[session.city] : "UTC";
   const when = (iso: string | null, o: Intl.DateTimeFormatOptions) => (iso ? new Intl.DateTimeFormat("en-US", { timeZone: tz, ...o }).format(new Date(iso)) : "");
@@ -846,8 +999,8 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
         <header className="quest-head">
           <div>
             <p className="quest-crumb"><Link href="/neurips">← NeurIPS 2026</Link></p>
-            <h1>Find posters</h1>
-            <p className="quest-sub">Every board in the hall. Type a board number or title, or tap a poster to walk there.</p>
+            <h1>Find posters &amp; friends</h1>
+            <p className="quest-sub">Every board in the hall, and who&apos;s walking it. Type a board number or title, tap a poster to walk there, or tap a player to say hi.</p>
           </div>
           <div className="quest-player">
             <b>Lv.{lvl + 1} {LEVELS[lvl]}</b>
@@ -911,6 +1064,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
                       {target.skill !== undefined ? <small>Attendee · skill {Math.round(target.skill * 10)}/10</small> : <small>Player</small>}
                       <span className="quest-row">
                         <button className="quest-btn" onClick={() => challenge(target)}>⚔️ Challenge</button>
+                        {target.id && target.signed && <button className="quest-btn alt" onClick={() => openDm({ id: target.id!, nick: target.nick })}>✉ Message</button>}
                         <button className="quest-btn alt" onClick={() => setTarget(null)}>✕</button>
                       </span>
                     </div>
@@ -940,64 +1094,135 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
               </div>
 
               <aside className="quest-side">
-                <h2>Poster</h2>
-                {open ? (
-                  <div className="quest-card" aria-label={open.t}>
-                    <div className="quest-card-top">
-                      <span className="quest-board">#{open.b} · row {open.r}</span>
-                      <span className="quest-tier" style={{ background: open.x ? "var(--muted)" : `var(--t${Math.max(1, open.tone)})` }}>
-                        {open.tier}{voted[open.id] !== undefined ? ` ${open.pct}%` : ""}
-                      </span>
-                      <button className="quest-x" onClick={() => setOpen(null)} aria-label="Close">✕</button>
-                    </div>
-                    {more?.id === open.id && more.thumbnail && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img className="quest-thumb" src={more.thumbnail} alt="" />
-                    )}
-                    <h3>{open.t}</h3>
-                    <p className="quest-meta">{open.au.join(", ")}{open.au.length >= 3 ? " et al." : ""}</p>
-                    {open.a && labels[open.a] && <p className="quest-meta">{labels[open.a]}</p>}
-                    {more?.id === open.id && more.tldr && <p className="quest-tldr">{more.tldr}</p>}
-                    <div className="quest-row">
-                      {!open.x && <button className="quest-btn" onClick={() => vote(open, true)} aria-pressed={voted[open.id] === true}>♥ Worth it</button>}
-                      {!open.x && <button className="quest-btn alt" onClick={() => vote(open, false)} aria-pressed={voted[open.id] === false}>✕ Nope</button>}
-                      <button className="quest-btn alt" onClick={() => goTo(open)}>Walk there</button>
-                      {open.x ? (
-                        open.f && <a className="quest-btn alt" href={`https://openreview.net/forum?id=${open.f}`} target="_blank" rel="noopener noreferrer">OpenReview →</a>
-                      ) : (
-                        <Link className="quest-btn alt" href={`/paper/${open.id}`}>Paper →</Link>
+                <section className="quest-box" aria-label="Poster">
+                  <h2>Poster</h2>
+                  {open ? (
+                    <div className="quest-card" aria-label={open.t}>
+                      <div className="quest-card-top">
+                        <span className="quest-board">#{open.b} · row {open.r}</span>
+                        <span className="quest-tier" style={{ background: open.x ? "var(--muted)" : `var(--t${Math.max(1, open.tone)})` }}>
+                          {open.tier}{voted[open.id] !== undefined ? ` ${open.pct}%` : ""}
+                        </span>
+                        <button className="quest-x" onClick={() => setOpen(null)} aria-label="Close">✕</button>
+                      </div>
+                      {more?.id === open.id && more.thumbnail && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img className="quest-thumb" src={more.thumbnail} alt="" />
+                      )}
+                      <h3>{open.t}</h3>
+                      <p className="quest-meta">{open.au.join(", ")}{open.au.length >= 3 ? " et al." : ""}</p>
+                      {open.a && labels[open.a] && <p className="quest-meta">{labels[open.a]}</p>}
+                      {more?.id === open.id && more.tldr && <p className="quest-tldr">{more.tldr}</p>}
+                      <div className="quest-row">
+                        {!open.x && <button className="quest-btn" onClick={() => vote(open, true)} aria-pressed={voted[open.id] === true}>♥ Worth it</button>}
+                        {!open.x && <button className="quest-btn alt" onClick={() => vote(open, false)} aria-pressed={voted[open.id] === false}>✕ Nope</button>}
+                        <button className="quest-btn alt" onClick={() => goTo(open)}>Walk there</button>
+                        {open.x ? (
+                          open.f && <a className="quest-btn alt" href={`https://openreview.net/forum?id=${open.f}`} target="_blank" rel="noopener noreferrer">OpenReview →</a>
+                        ) : (
+                          <Link className="quest-btn alt" href={`/paper/${open.id}`}>Paper →</Link>
+                        )}
+                      </div>
+                      {open.x && <p className="quest-meta">Not rated on Good Papers yet.</p>}
+                      {!auth && !open.x && (
+                        <p className="quest-meta">
+                          <button className="quest-link" onClick={() => signIn()}>Sign in</button> so your votes count.
+                        </p>
                       )}
                     </div>
-                    {open.x && <p className="quest-meta">Not rated on Good Papers yet.</p>}
-                    {!auth && !open.x && (
-                      <p className="quest-meta">
-                        <button className="quest-link" onClick={() => signIn()}>Sign in</button> so your votes count.
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <p className="quest-meta">Tap a poster on the map, or find one by its board number.</p>
-                )}
-                <h2 className="quest-badges-h">Hall chat</h2>
-                <div className="quest-chat">
-                  <ol className="quest-chat-list" aria-live="polite">
-                    {chat.length === 0 && <li className="quest-meta">No messages yet. Say hi 👋</li>}
-                    {chat.map((m) => (
-                      <li key={m.id}>
-                        <b>{m.nick}</b> {m.body}
-                      </li>
-                    ))}
-                  </ol>
-                  {auth ? (
-                    <form onSubmit={sendChat} className="quest-chat-form">
-                      <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={280} placeholder="Which poster is worth it?" aria-label="Message" />
-                      <button className="quest-btn">Send</button>
-                    </form>
                   ) : (
-                    <p className="quest-meta"><button className="quest-link" onClick={() => signIn()}>Sign in</button> to chat. You show up as {me?.nick ?? "a nickname"}, never your real name.</p>
+                    <p className="quest-meta">Tap a poster on the map, or find one by its board number.</p>
                   )}
-                  {chatError && <p className="quest-meta">{chatError}</p>}
-                </div>
+                </section>
+                <section className="quest-box quest-chatbox" aria-label="Chat">
+                  <div className="quest-chat-head">
+                    <div className="quest-chat-tabs" role="tablist">
+                      <button role="tab" aria-selected={tab === "hall"} onClick={() => setTab("hall")}>{city} chat</button>
+                      <button role="tab" aria-selected={tab === "dm"} onClick={() => { setTab("dm"); setDmWith(null); }}>
+                        Messages{unread > 0 && <i aria-label={`${unread} unread`}>{unread}</i>}
+                      </button>
+                    </div>
+                    <span className="quest-live" title="Players in this poster session's hall">{here} in this hall</span>
+                  </div>
+                  <div className="quest-chat">
+                    {tab === "hall" ? (
+                      <>
+                        <ol className="quest-chat-list" aria-live="polite" ref={chatList} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+                          {chat.length === 0 && <li className="quest-meta">No messages yet. Say hi 👋</li>}
+                          {chat.map((m) => (
+                            <li key={m.id}>
+                              <b>{m.nick}</b> {m.body}
+                            </li>
+                          ))}
+                        </ol>
+                        {auth ? (
+                          <form onSubmit={sendChat} className="quest-chat-form">
+                            <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={280} placeholder="Which poster is worth it?" aria-label="Message" />
+                            <button className="quest-btn">Send</button>
+                          </form>
+                        ) : (
+                          <p className="quest-meta"><button className="quest-link" onClick={() => signIn()}>Sign in</button> to chat.</p>
+                        )}
+                      </>
+                    ) : !auth ? (
+                      <p className="quest-meta"><button className="quest-link" onClick={() => signIn()}>Sign in</button> to send and get private messages.</p>
+                    ) : dmWith ? (
+                      <>
+                        <div className="quest-dm-top">
+                          <button className="quest-link" onClick={() => setDmWith(null)}>‹ All</button>
+                          <b>{dmWith.nick}</b>
+                          <button className="quest-link quest-block" onClick={() => setBlock(dmWith.id, !blocked.includes(dmWith.id))}>{blocked.includes(dmWith.id) ? "Unblock" : "Block"}</button>
+                        </div>
+                        <ol className="quest-chat-list quest-dm-list" aria-live="polite" ref={chatList} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+                          {thread.length === 0 && <li className="quest-meta">Say hi to {dmWith.nick}. Only the two of you see these messages.</li>}
+                          {thread.map((m) => (
+                            <li key={m.id} className={m.sender === uid ? "mine" : undefined}>
+                              <span>{m.body}</span>
+                              <small>{new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</small>
+                            </li>
+                          ))}
+                        </ol>
+                        {blocked.includes(dmWith.id) ? (
+                          <p className="quest-meta">You blocked {dmWith.nick}. Neither of you can message the other.</p>
+                        ) : (
+                          <form onSubmit={sendDm} className="quest-chat-form">
+                            <input value={dmDraft} onChange={(e) => setDmDraft(e.target.value)} maxLength={500} placeholder={`Message ${dmWith.nick}`} aria-label={`Message ${dmWith.nick}`} autoFocus />
+                            <button className="quest-btn">Send</button>
+                          </form>
+                        )}
+                        {dmError && <p className="quest-meta">{dmError}</p>}
+                      </>
+                    ) : (
+                      <ol className="quest-chat-list quest-convos" ref={chatList}>
+                        {convos.length === 0 && <li className="quest-meta">No messages yet. Tap a player on the map, then ✉ Message.</li>}
+                        {convos.map((c) => (
+                          <li key={c.id}>
+                            <button onClick={() => openDm(c)}>
+                              <b>{c.nick}</b>
+                              {c.unread > 0 && <i>{c.unread}</i>}
+                              <span>{c.last}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                    {naming === null ? (
+                      <p className="quest-as">
+                        You&apos;re <b>{me?.nick ?? "…"}</b>
+                        <button className="quest-link" onClick={() => setNaming(myName ?? "")}>{myName ? "Rename" : "Pick a name"}</button>
+                      </p>
+                    ) : (
+                      <form className="quest-as" onSubmit={saveName}>
+                        <input value={naming} onChange={(e) => setNaming(e.target.value)} maxLength={24} placeholder={me ? nickFor(me.id) : "Your name"} aria-label="Your name in the hall" autoFocus />
+                        <button className="quest-btn">Save</button>
+                        {myName && <button type="button" className="quest-link" onClick={() => saveName(null, "")}>Use nickname</button>}
+                        <button type="button" className="quest-link" onClick={() => setNaming(null)}>Cancel</button>
+                        <small>Others in the hall see this name on the map and on your messages.</small>
+                      </form>
+                    )}
+                    {chatError && <p className="quest-meta">{chatError}</p>}
+                  </div>
+                </section>
               </aside>
             </div>
             <p className="quest-note">Board numbers and halls from NeurIPS&apos;s published schedule; rows are drawn to scale in order, not to the hall&apos;s exact floor plan. Progress and badges are kept in this browser.</p>

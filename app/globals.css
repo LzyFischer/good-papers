@@ -1229,13 +1229,20 @@ button.shelf-more::after { content: none; }
 .quest-here { color: var(--fresh); }
 .quest-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin-top: 10px; color: var(--muted); font-size: .8rem; }
 .quest-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 3px; vertical-align: -1px; }
-.quest-side { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1rem; }
+/* The sidebar: the poster you tapped, then the hall chat (live, scrolls). */
+.quest-side { display: grid; gap: 12px; align-content: start; }
+.quest-box { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1rem; }
+.quest-chatbox { border-color: var(--line-strong); box-shadow: 0 6px 24px rgba(20, 22, 26, .06); }
+.quest-chat-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.quest-chat-head h2 { margin: 0 !important; font: 800 1.05rem/1.2 var(--display) !important; letter-spacing: -.01em !important; text-transform: none !important; color: var(--ink) !important; }
+.quest-live { font: 600 .78rem var(--body); color: var(--fresh); }
+.quest-live::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--fresh); vertical-align: 1px; animation: quest-blink 2s ease-in-out infinite; }
+@keyframes quest-blink { 50% { opacity: .35; } }
 .quest-side h2 { margin: 0 0 10px; font: 700 .75rem/1.4 var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .quest-side .quest-card { margin: 0; background: var(--bg); }
 .quest-thumb { display: block; width: 100%; max-height: 11rem; object-fit: contain; background: #fff; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .quest-tldr { margin: 6px 0 8px; font-size: .9rem; line-height: 1.45; }
 .quest-title { font: 600 .95rem/1.3 var(--display); }
-.quest-badges-h { margin-top: 16px !important; }
 .quest-note, .quest-empty { margin-top: 18px; color: var(--muted); font-size: .85rem; }
 .quest-toast { position: fixed; left: 50%; top: 76px; z-index: 60; transform: translateX(-50%); font: 600 .9rem/1.4 var(--body); background: var(--ink); color: var(--bg); border-radius: 999px; padding: .55rem 1.1rem; box-shadow: 0 8px 24px rgba(20, 22, 26, .18); animation: quest-pop .2s ease-out; }
 .quest-modal { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; background: rgba(20, 22, 26, .4); }
@@ -1250,7 +1257,7 @@ button.shelf-more::after { content: none; }
 .quest-bubble::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px; margin-left: -4px; background: var(--surface); border: solid var(--line-strong); border-width: 0 1px 1px 0; transform: rotate(45deg); }
 .quest-mute { margin-left: auto; padding: 6px 10px; }
 .quest-chat { display: grid; gap: 8px; }
-.quest-chat-list { list-style: none; margin: 0; padding: 8px; display: grid; gap: 4px; max-height: 13rem; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; font-size: .88rem; line-height: 1.4; }
+.quest-chat-list { list-style: none; margin: 0; padding: 8px 10px; display: grid; align-content: start; gap: 6px; height: 17rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; font-size: .88rem; line-height: 1.4; }
 .quest-chat-list b { font-weight: 700; }
 .quest-chat-form { display: flex; gap: 6px; }
 .quest-chat-form input { flex: 1; min-width: 0; padding: 6px 9px; font: .9rem var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; }
@@ -1680,3 +1687,27 @@ button.shelf-more::after { content: none; }
 .atl-pk h3 { margin: 0 0 .35rem; font: 700 1.02rem var(--display); }
 .atl-pk p { margin: 0; font-size: .92rem; color: var(--muted); }
 .atl-fine { margin: 1rem 0 0; font-size: .8rem; color: var(--muted); max-width: 70ch; }
+
+/* Find posters: your name in the hall (a nickname, or one you pick), under the chat. */
+.quest-as { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0; font-size: .85rem; color: var(--muted); }
+.quest-as b { color: var(--ink); }
+.quest-as input { flex: 1; min-width: 0; padding: 5px 9px; font: .9rem var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; }
+.quest-as .quest-btn { padding: 5px 10px; }
+.quest-as small { flex-basis: 100%; font-size: .78rem; }
+
+/* Find posters & friends: hall chat and private messages, as two tabs in the chat card. */
+.quest-chat-tabs { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); }
+.quest-chat-tabs button { font: 700 .85rem var(--display); padding: .3rem .8rem; border: 0; border-radius: 999px; background: none; color: var(--muted); cursor: pointer; }
+.quest-chat-tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(20, 22, 26, .12); }
+.quest-chat-tabs i, .quest-convos i { display: inline-grid; place-items: center; min-width: 1.15rem; height: 1.15rem; margin-left: .35rem; padding: 0 .3rem; border-radius: 999px; background: #d94848; color: #fff; font: normal 700 .68rem/1 var(--body); }
+.quest-dm-top { display: flex; align-items: center; gap: .6rem; font-size: .9rem; }
+.quest-dm-top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quest-block { color: var(--muted) !important; font-weight: 500 !important; font-size: .8rem !important; }
+.quest-dm-list li { justify-self: start; max-width: 85%; display: grid; gap: 1px; padding: .35rem .6rem; border-radius: 12px 12px 12px 4px; background: var(--surface); border: 1px solid var(--line); }
+.quest-dm-list li.mine { justify-self: end; border-radius: 12px 12px 4px 12px; background: var(--lime); border-color: var(--lime); color: var(--lime-ink); }
+.quest-dm-list li small { font-size: .68rem; opacity: .6; }
+.quest-dm-list li.quest-meta { max-width: none; background: none; border: 0; }
+.quest-convos { gap: 2px; }
+.quest-convos button { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 0 .4rem; padding: .45rem .55rem; text-align: left; font: inherit; color: var(--ink); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.quest-convos button:hover { background: var(--surface); }
+.quest-convos span { grid-column: 1 / -1; color: var(--muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

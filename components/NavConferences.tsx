@@ -1,5 +1,5 @@
 "use client";
-// Header "Conferences" menu: NeurIPS 2026 (with Find posters) and ICLR 2027 in one dropdown.
+// Header "Conferences" menu: NeurIPS 2026 (with Find posters & friends) and ICLR 2027 in one dropdown.
 // The panel is position: fixed under the button, so the phone nav row (which scrolls sideways)
 // doesn't clip it. Closes on a link, an outside click, Escape or scrolling the page.
 import { useEffect, useRef, useState } from "react";
@@ -53,8 +53,8 @@ export function NavConferences() {
               <span>Best papers by poster session</span>
             </Link>
             <Link href="/neurips/quest" role="menuitem" className="nav-menu-sub">
-              <b>Find posters</b>
-              <span>Every board on the hall map</span>
+              <b>Find posters &amp; friends</b>
+              <span>Every board on the hall map, and who&apos;s there</span>
             </Link>
             <Link href="/neurips/atlanta" role="menuitem" className="nav-menu-sub">
               <b>Eat &amp; meet in Atlanta</b>

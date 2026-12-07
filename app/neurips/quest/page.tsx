@@ -4,8 +4,8 @@ import { AREAS } from "@/lib/areas";
 import { CITIES, questPapers, questSessions, type City } from "@/lib/quest";
 
 export const metadata: Metadata = {
-  title: "Find posters · NeurIPS 2026",
-  description: "Find any NeurIPS 2026 poster on a map of its hall, by board number or title, with the best-rated ones marked.",
+  title: "Find posters & friends · NeurIPS 2026",
+  description: "Find any NeurIPS 2026 poster on a map of its hall, by board number or title, with the best-rated ones marked, and meet the people walking the same hall.",
 };
 
 type Props = { searchParams: Promise<{ s?: string; city?: string; go?: string }> };
