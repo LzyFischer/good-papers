@@ -179,11 +179,14 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
   const { session: auth, ready } = useSession();
   const hall = useMemo(() => hallFor(papers), [papers]);
   const spots = hall.spots;
-  const areas = useMemo(() => {
+  // Topics in this session, biggest first; the top 12 show, the rest behind "+ N more".
+  const areaCount = useMemo(() => {
     const n = new Map<string, number>();
     for (const p of papers) if (p.a) n.set(p.a, (n.get(p.a) ?? 0) + 1);
-    return [...n.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([a]) => a);
+    return n;
   }, [papers]);
+  const areas = useMemo(() => [...areaCount.entries()].sort((a, b) => b[1] - a[1]).map(([a]) => a), [areaCount]);
+  const [allTopics, setAllTopics] = useState(false);
   // Today's golden poster: one must read, the same for everyone in this session today.
   const goldKey = `${session?.name}:${new Date().toISOString().slice(0, 10)}`;
   const golden = useMemo(() => {
@@ -205,7 +208,7 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
   const [target, setTarget] = useState<Target | null>(null);
   const [duel, setDuel] = useState<Duel | null>(null);
   const [theirs, setTheirs] = useState<Record<number, Answer>>({});
-  const [invite, setInvite] = useState<{ id: string; from: string; nick: string; pairs: [string, string][]; skill?: number } | null>(null);
+  const [invite, setInvite] = useState<{ id: string; from: string; nick: string; pairs: [string, string][] } | null>(null);
   const [pending, setPending] = useState<{ id: string; nick: string } | null>(null);
   const [result, setResult] = useState<{ mine: number; theirs: number; nick: string } | null>(null);
   const duelRef = useRef<{ duel: Duel | null; pending: { id: string } | null }>({ duel: null, pending: null });
@@ -593,13 +596,6 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
   }
   function answerInvite(ok: boolean) {
     if (!invite) return;
-    if (invite.skill !== undefined) { // an attendee's challenge: no one to tell
-      if (ok) {
-        setTheirs({});
-        setDuel({ id: invite.id, pairs: invite.pairs, opp: { nick: invite.nick, skill: invite.skill } });
-      }
-      return setInvite(null);
-    }
     if (!me) return;
     channel.current?.send({ type: "broadcast", event: "duel", payload: { kind: ok ? "accept" : "decline", to: invite.from, id: invite.id, from: me.id, nick: me.nick, pairs: invite.pairs } });
     if (ok) {
@@ -608,24 +604,6 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
     }
     setInvite(null);
   }
-  // Soon after you walk in, an attendee comes over and challenges you, once per visit, so
-  // everyone finds out duels exist.
-  useEffect(() => {
-    if (!papers.length) return;
-    const t = setTimeout(() => {
-      const d = duelRef.current;
-      const n = world.current.npcs[0];
-      if (d.duel || d.pending || !n) return;
-      const pairs = makePairs(papers);
-      if (pairs.length < 3) return;
-      n.talkUntil = performance.now() + 5000;
-      setBubble({ x: n.x, y: n.y - 11, text: "Hey! Bet I can spot the better poster faster than you." });
-      setTimeout(() => setBubble(null), 5000);
-      setInvite((cur) => cur ?? { id: crypto.randomUUID(), from: "attendee", nick: n.name, pairs, skill: n.skill });
-      if (!mutedRef.current) beep(SFX.badge);
-    }, 9000 + Math.random() * 6000);
-    return () => clearTimeout(t);
-  }, [papers]);
   function duelOver(mine: number, theirs: number) {
     const opp = duel?.opp;
     setDuel(null);
@@ -1120,9 +1098,16 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
               </ul>
             )}
             <div className="quest-chips" aria-label="Topics">
-              {areas.map((a) => (
-                <button key={a} aria-pressed={topics.includes(a)} onClick={() => toggleTopic(a)}>{labels[a] ?? a}</button>
+              {areas.filter((a, i) => allTopics || i < 12 || topics.includes(a)).map((a) => (
+                <button key={a} aria-pressed={topics.includes(a)} onClick={() => toggleTopic(a)}>
+                  {labels[a] ?? a} <span className="quest-chip-n">{areaCount.get(a)}</span>
+                </button>
               ))}
+              {areas.length > 12 && (
+                <button className="quest-chip-more" onClick={() => setAllTopics((v) => !v)}>
+                  {allTopics ? "Fewer topics" : `+ ${areas.length - 12} more`}
+                </button>
+              )}
             </div>
 
             <div className="quest-game">
@@ -1346,7 +1331,6 @@ export function NeuripsQuest({ city, sessions, session, papers, labels, go }: {
           <div className="quest-modal-box">
             <p className="quest-kicker">⚔️ Challenge!</p>
             <h3>{invite.nick} wants to duel</h3>
-            {invite.skill !== undefined && <p className="quest-meta">An attendee · skill {Math.round(invite.skill * 10)}/10. Tap anyone on the map to challenge them yourself.</p>}
             <p className="quest-meta">5 rounds: which poster did readers rate higher? 10 seconds each.</p>
             <div className="quest-row">
               <button className="quest-btn" onClick={() => answerInvite(true)}>Accept</button>

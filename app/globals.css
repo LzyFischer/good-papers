@@ -1202,6 +1202,9 @@ button.shelf-more::after { content: none; }
 .quest-when { margin: 0 0 10px; font-size: .9rem; color: var(--muted); }
 .quest-chips button { font: 500 .82rem var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: .3rem .75rem; cursor: pointer; }
 .quest-chips button[aria-pressed="true"] { background: var(--lime); border-color: var(--lime); color: var(--lime-ink); }
+.quest-chip-n { margin-left: .2rem; color: var(--muted); font-size: .74rem; font-variant-numeric: tabular-nums; }
+.quest-chips button[aria-pressed="true"] .quest-chip-n { color: inherit; opacity: .7; }
+.quest-chips .quest-chip-more { border-style: dashed; color: var(--muted); }
 .quest-game { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 16px; align-items: start; }
 @media (max-width: 54rem) { .quest-game { grid-template-columns: minmax(0, 1fr); } }
 .quest-screen { position: relative; overflow-x: auto; overscroll-behavior-x: contain; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
