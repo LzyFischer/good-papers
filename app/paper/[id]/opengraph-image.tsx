@@ -11,8 +11,9 @@ import { tex } from "@/lib/latex";
 export const alt = "Good Papers rating";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
-// Cached an hour, like the page (10 min): crawlers fetch the share card with every paper page.
-export const revalidate = 3600;
+// Cached a day: crawlers fetch the share card with every paper page, and it is the costliest
+// thing the site renders. X reads it too (no separate twitter-image: X falls back to og:image).
+export const revalidate = 86400;
 export function generateStaticParams() {
   return [];
 }

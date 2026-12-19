@@ -21,7 +21,7 @@ import { tex } from "@/lib/latex";
 // Cached for 10 minutes (ISR): a crawler opening thousands of paper pages, five queries
 // each, took the Nano database down (Nov 2026). Votes, comments and the reader's own state
 // load in the browser, so a cached page only shows a slightly older aggregate score.
-export const revalidate = 600;
+export const revalidate = 21600; // 6 h; a vote refreshes the page at once (api/voted)
 export const maxDuration = 60;
 export function generateStaticParams() {
   return []; // none at build time; each paper is rendered on its first visit, then cached
