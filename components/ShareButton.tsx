@@ -53,7 +53,7 @@ export function ShareButton({ id, title, pct }: { id: string; title: string; pct
           <a role="menuitem" href={`https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`} target="_blank" rel="noopener noreferrer">
             Post on X
           </a>
-          <a role="menuitem" href={`/paper/${id}/opengraph-image`} download={`good-papers-${id}.png`}>
+          <a role="menuitem" href={`/paper/${id}/opengraph-image?card=1`} download={`good-papers-${id}.png`}>
             Save image
           </a>
         </span>
